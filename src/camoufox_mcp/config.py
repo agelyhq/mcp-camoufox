@@ -23,7 +23,7 @@ VALID_HEADLESS = ("true", "false", "virtual")
 DEFAULT_BROWSER_VERSION = "152.0.4-beta.28"
 
 # Value of ``CAMOUFOX_BROWSER_VERSION`` that opts out of the pin.
-_BROWSER_VERSION_LATEST = "latest"
+BROWSER_VERSION_LATEST = "latest"
 
 DEFAULT_ADDON_URLS: tuple[str, ...] = (
     "https://addons.mozilla.org/firefox/downloads/latest/istilldontcareaboutcookies/latest.xpi",
@@ -232,7 +232,7 @@ def _parse_browser_version(raw: str | None) -> str | None:
     if raw is None:
         return DEFAULT_BROWSER_VERSION
     value = raw.strip()
-    if value == "" or value.lower() == _BROWSER_VERSION_LATEST:
+    if value == "" or value.lower() == BROWSER_VERSION_LATEST:
         return None
     return value
 

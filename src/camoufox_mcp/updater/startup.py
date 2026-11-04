@@ -15,6 +15,7 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from camoufox_mcp.config import BROWSER_VERSION_LATEST
 from camoufox_mcp.updater.builds import activate, binary_present
 from camoufox_mcp.updater.child import fetch_in_child
 from camoufox_mcp.updater.errors import BrowserSetupError
@@ -159,7 +160,7 @@ async def _refresh(config: ServerConfig, fetch: Fetcher) -> None:
 
 
 def _wanted(config: ServerConfig) -> str:
-    return config.browser_version or "latest"
+    return config.browser_version or BROWSER_VERSION_LATEST
 
 
 def _stamp_path(config: ServerConfig) -> Path:
