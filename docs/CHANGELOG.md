@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-11-04
+
 ### Added
 
 - **Credential filling from a Bitwarden vault, opt-in.** Off unless
@@ -1081,7 +1083,8 @@ backed by Camoufox, with per-profile session isolation.
 
 - The S3 profile sync stack. Profiles are local-disk only.
 
-[Unreleased]: https://github.com/agelyhq/mcp-camoufox/compare/v0.4.5...HEAD
+[Unreleased]: https://github.com/agelyhq/mcp-camoufox/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/agelyhq/mcp-camoufox/compare/v0.4.5...v0.5.0
 [0.4.5]: https://github.com/agelyhq/mcp-camoufox/compare/v0.4.4...v0.4.5
 [0.4.4]: https://github.com/agelyhq/mcp-camoufox/compare/v0.4.3...v0.4.4
 [0.4.3]: https://github.com/agelyhq/mcp-camoufox/compare/v0.4.2...v0.4.3
