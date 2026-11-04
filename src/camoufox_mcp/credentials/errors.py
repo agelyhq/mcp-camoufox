@@ -6,6 +6,9 @@ may hold vault content, and the ``@tool`` wrapper renders the message to the age
 
 from __future__ import annotations
 
+# What a missing optional dependency of the extra tells the caller to do.
+INSTALL_HINT = "install mcp-camoufox[bitwarden]"
+
 
 class CredentialError(ValueError):
     """A credential request that cannot be served (refused, not found, ambiguous)."""

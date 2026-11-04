@@ -15,14 +15,13 @@ from enum import IntEnum
 from typing import TYPE_CHECKING, Any
 from urllib.parse import SplitResult, urlsplit
 
-from camoufox_mcp.credentials.errors import BitwardenUnavailableError
+from camoufox_mcp.credentials.errors import INSTALL_HINT, BitwardenUnavailableError
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
 _WEB_SCHEMES = ("http", "https")
 _DEFAULT_PORTS = {"http": 80, "https": 443}
-_INSTALL_HINT = "install mcp-camoufox[bitwarden]"
 
 
 class MatchType(IntEnum):
@@ -53,7 +52,7 @@ def _public_suffix_list() -> Any:
             try:
                 from publicsuffixlist import PublicSuffixList
             except ImportError as exc:
-                raise BitwardenUnavailableError(_INSTALL_HINT) from exc
+                raise BitwardenUnavailableError(INSTALL_HINT) from exc
             # The full list, private section included: `github.io` sites are distinct.
             _psl = PublicSuffixList(only_icann=False)
         return _psl

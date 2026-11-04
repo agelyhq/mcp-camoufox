@@ -19,7 +19,7 @@ import json
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
-from camoufox_mcp.credentials.errors import BitwardenUnavailableError
+from camoufox_mcp.credentials.errors import INSTALL_HINT, BitwardenUnavailableError
 from camoufox_mcp.credentials.secret import Secret
 
 if TYPE_CHECKING:
@@ -27,7 +27,6 @@ if TYPE_CHECKING:
 
 KEYRING_SERVICE = "mcp-camoufox-bitwarden"
 _FORMAT_VERSION = 2
-_INSTALL_HINT = "install mcp-camoufox[bitwarden]"
 
 
 @dataclass(frozen=True)
@@ -103,7 +102,7 @@ class KeyringStore:
             import keyring
             import keyring.core
         except ImportError:
-            raise BitwardenUnavailableError(_INSTALL_HINT) from None
+            raise BitwardenUnavailableError(INSTALL_HINT) from None
         try:
             if self._backend_name:
                 backend = keyring.core.load_keyring(self._backend_name)
