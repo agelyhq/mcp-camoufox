@@ -129,14 +129,23 @@ async def test_click_that_stays_put_reports_nothing(client: Client, flask_server
     assert "\n" not in result, result
 
 
-async def test_page_line_matches_the_snapshot_header(client: Client, flask_server: str) -> None:
+async def test_page_line_matches_the_snapshot_header(client: Client, redirect_url: str) -> None:
     """The 2 producers (this helper and the JS walk) must render the same bytes.
 
     They sit either side of the Python/JS boundary, so no constant can be shared and
     only a test can hold them together.
+
+    The line is produced by a redirected navigate, not by a click: navigate awaits its
+    own navigation, so the line is always there. A click's line exists only when its
+    navigation commits inside the confirmation window, a documented best-effort race
+    that a loaded machine loses (seen once in a full suite run), and losing it here
+    would fail a byte comparison that never ran.
     """
-    await open_page(client, f"{flask_server}/click")
-    appended = (await _click(client, selector=".nav a")).splitlines()[-1]
+    navigated = tool_text(
+        await client.call_tool("navigate", {"url": redirect_url, "profile": PROFILE})
+    )
+    appended = navigated.splitlines()[-1]
+    assert appended.startswith("[page] "), navigated
 
     snapshot = tool_text(await client.call_tool("snapshot", {"profile": PROFILE}))
 
