@@ -73,7 +73,7 @@ class SessionManager:
                     profile=profile,
                     opts=opts or SessionInitOptions.resolve(self._config.session_defaults),
                 )
-            except Exception:
+            except BaseException:
                 lock.release()
                 raise
 
