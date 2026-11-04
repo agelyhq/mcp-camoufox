@@ -14,7 +14,7 @@ from camoufox_mcp.sessions.network import NetworkMonitor
 from camoufox_mcp.sessions.teardown import TAB_CLOSE_TIMEOUT
 
 if TYPE_CHECKING:
-    from playwright.async_api import Dialog, JSHandle
+    from playwright.async_api import Dialog, FloatRect, JSHandle
     from playwright.async_api import Page as PwPage
 
 # The 2 answers a dialog has. Exported so the tool that takes the word from an agent
@@ -76,12 +76,15 @@ class Page:
     async def evaluate_handle(self, expression: str, arg: Any = None) -> JSHandle:
         return await self._page.evaluate_handle(expression, arg)
 
-    async def screenshot(self, *, full_page: bool = False) -> bytes:
+    async def screenshot(self, *, full_page: bool = False, clip: FloatRect | None = None) -> bytes:
+        """A PNG of the viewport, the whole page, or the viewport-relative ``clip``."""
         # caret="initial" is mandatory: the default writes an inline
         # `caret-color: transparent !important` onto every input, textarea and
         # contenteditable before capturing, which a page observes as attribute
         # mutations.
-        return await self._page.screenshot(full_page=full_page, type="png", caret="initial")
+        return await self._page.screenshot(
+            full_page=full_page, clip=clip, type="png", caret="initial"
+        )
 
     async def respond_to_dialog(self, action: DialogAction, prompt_text: str | None = None) -> None:
         """Answer the pending dialog, or raise when there is none.
