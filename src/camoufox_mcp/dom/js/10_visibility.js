@@ -58,6 +58,19 @@ function isVisible(cache, el) {
   return true;
 }
 
+// A `display: contents` element generates no box of its own, so its rect is 0x0 and
+// `isVisible` says no, yet its children render in its place. Sites use it on a <form>
+// or a framework wrapper to keep a flex or grid layout flat (measured: the OVHcloud
+// sign-in page, whose inputs and Login button sit in a `display: contents` <form>).
+// The walk must pass through it rather than prune the subtree. `aria-hidden` still
+// hides everything below it, and `visibility`/`opacity` are left to the children,
+// which inherit the first and are painted by the second only through their own box.
+function isBoxless(cache, el) {
+  if (el.nodeType !== 1) return false;
+  if (el.getAttribute('aria-hidden') === 'true') return false;
+  return styleOf(cache, el).display === 'contents';
+}
+
 // Whether an element is worth a line at all: everything it owns itself, plus the
 // inherited `cursor: pointer`. The two halves are separate because the walk needs
 // the owned half on its own, to decide which single element of a styled clickable

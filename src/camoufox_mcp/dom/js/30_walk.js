@@ -143,7 +143,12 @@ function renderLine(rec, id, covered) {
 // Index loops throughout, never `for...of`: iterating an HTMLCollection or an array
 // reads an iterator off the page's own prototypes, and the walk runs on every node.
 function walk(cache, el, depth, parentPointer) {
-  if (el.nodeType !== 1 || SKIP_TAGS.has(el.tagName) || !isVisible(cache, el)) {
+  if (el.nodeType !== 1 || SKIP_TAGS.has(el.tagName)) {
+    return { records: [], hasInteractive: false };
+  }
+  if (!isVisible(cache, el)) {
+    // No line of its own, its children at its depth: see `isBoxless`.
+    if (isBoxless(cache, el)) return walkChildren(cache, el, depth, parentPointer);
     return { records: [], hasInteractive: false };
   }
   const pointer = styleOf(cache, el).cursor === 'pointer';
@@ -154,18 +159,7 @@ function walk(cache, el, depth, parentPointer) {
   const interactive =
     included && (hidden !== null || ownsInteraction(el) || (pointer && !parentPointer));
 
-  const childRecords = [];
-  let childHasInteractive = false;
-  const childDepth = included ? depth + 1 : depth;
-  const children = el.children;
-  for (let i = 0; i < children.length; i++) {
-    const sub = walk(cache, children[i], childDepth, pointer);
-    for (let j = 0; j < sub.records.length; j++) {
-      childRecords[childRecords.length] = sub.records[j];
-    }
-    if (sub.hasInteractive) childHasInteractive = true;
-  }
-
+  const sub = walkChildren(cache, el, included ? depth + 1 : depth, pointer);
   const records = [];
   if (included) {
     records[0] = {
@@ -173,11 +167,23 @@ function walk(cache, el, depth, parentPointer) {
       depth: depth,
       control: hidden,
       interactive: interactive,
-      hasInteractiveDescendant: childHasInteractive,
+      hasInteractiveDescendant: sub.hasInteractive,
     };
   }
-  for (let i = 0; i < childRecords.length; i++) records[records.length] = childRecords[i];
-  return { records: records, hasInteractive: interactive || childHasInteractive };
+  for (let i = 0; i < sub.records.length; i++) records[records.length] = sub.records[i];
+  return { records: records, hasInteractive: interactive || sub.hasInteractive };
+}
+
+function walkChildren(cache, el, depth, pointer) {
+  const records = [];
+  let hasInteractive = false;
+  const children = el.children;
+  for (let i = 0; i < children.length; i++) {
+    const sub = walk(cache, children[i], depth, pointer);
+    for (let j = 0; j < sub.records.length; j++) records[records.length] = sub.records[j];
+    if (sub.hasInteractive) hasInteractive = true;
+  }
+  return { records: records, hasInteractive: hasInteractive };
 }
 
 function keepInteractive(records) {
