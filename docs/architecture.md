@@ -38,9 +38,28 @@ src/camoufox_mcp/
                        table, lease routes, lease client, the proxy's lease and its
                        heartbeat), suspend detection, socket path, identity, auth
   config_daemon.py     pure parsers for the daemon variables
+  config_bitwarden.py  pure parser for the CAMOUFOX_BITWARDEN_* variables: accounts,
+                       data root, per-account expiry, allowlist name, keyring backend
+  credentials/         opt-in Bitwarden filling: secret (the Secret type, repr <secret>),
+                       errors, uri_match (the 6 match types, eTLD+1 offline), bw_cli (the
+                       sanitised bw call), bw_output (decoding bw's stdout, 1 fixed
+                       error), items, allowlist (1 name for collections and
+                       folders), keystore (the OS keyring), session_keys (unlock time,
+                       expiry, data dir), sync (bw sync, throttled per account), totp
+                       (the code generated last, with room left in its period), vault,
+                       factory (the composition), cli (mcp-camoufox bitwarden ...).
+                       Nothing in it caches a secret between calls.
 ```
 
-Dependencies point inward: `tools/` uses `sessions/` and `dom/`, which use `config.py`.
+`tools/list_credentials.py` and `tools/fill_credential.py` register only when
+Bitwarden is configured; `tools/_credential_notes.py` carries their
+telemetry `credential` field and `tools/_credential_fill.py` the domain re-check, the
+field-type check and the typing through the existing fill path, where
+`dom/guarded_typing.py` checks before every key that the field holds focus and the URL
+still matches (the `focusHeld` store op). See [credentials.md](credentials.md).
+
+Dependencies point inward: `tools/` uses `sessions/`, `dom/` and `credentials/`, which use
+`config.py`.
 Nothing points back out. `dom/` in particular must not import from `sessions/`; it
 works against a small protocol (`RegistryPage`, anything owning an `.elements` store),
 which is why it can be tested and reasoned about without a browser.
@@ -177,8 +196,9 @@ one handler through the `@tool` decorator. `tools/__init__.py` discovers modules
 `pkgutil` and calls each `register`, so there is no hardcoded list, and 2 people
 adding tools in parallel never conflict over an index file.
 
-`deps` is a frozen dataclass (`config`, `sessions`, `telemetry`) injected at
-registration through a closure. Tools do not reach into the lifespan context for it.
+`deps` is a frozen dataclass (`config`, `sessions`, `telemetry`, plus the optional
+`credentials` vault the Bitwarden feature needs) injected at registration through a
+closure. Tools do not reach into the lifespan context for it.
 
 Tools never raise. The `@tool` wrapper converts every exception into a one-line
 `Error: <Type>: <message>`, stripping Playwright's call-log tail and folding newlines.

@@ -289,3 +289,41 @@ profile already reading `standard` — and the key would only be needed if pref 
 moved back into a pre-launch `user.js`. And a way back: there is none per profile, because
 those prefs land on the user branch and survive into `prefs.js`, so `block_trackers=false`
 means a dedicated profile name rather than a flag you flip off later.
+
+## Credentials: what the Bitwarden integration will not do
+
+[Credential filling](credentials.md) is opt-in and narrow on purpose. Each of these has
+been the obvious shortcut, and each is closed.
+
+- **No `bw serve`.** It exposes the unlocked vault over a local HTTP API to any process
+  that can reach the port, for as long as it runs. Every call here is a one-shot `bw`
+  invocation that carries its session key in its own environment and exits.
+- **No password-manager MCP server next to this one.** It would hand the agent the vault:
+  every value it reads lands in the model's context. Here the agent holds a reference, and
+  the value goes from `bw` straight into the page.
+- **No prompting and no master password in the server.** An MCP server has no terminal
+  of its own, and a server holding the master password is one compromise from the whole
+  vault. Unlocking is `mcp-camoufox bitwarden unlock`, in your terminal; the server only
+  ever sees a session key in the OS keyring, and answers `locked` when there is none.
+- **No hard-coded collection or folder ids.** The allowlist is resolved by name
+  (`Agents` by default), so it reads the same in every account and organisation, and
+  moving an item in or out of that container is the whole permission model.
+- **No secret in any tool result, and no secret cache.** Not as a return value, not in
+  an argument, not quoted in an error: `list_credentials` shows usernames and field names,
+  `fill_credential` answers `ok`. A scrubber that remembered every filled value to redact
+  it later was built and removed: it kept up to 256 passwords and TOTP codes in memory for
+  the life of the process, which is the very cache this feature must not hold. Redaction
+  is by construction instead, and a page echoing what was typed is a stated limit.
+- **No per-profile account authorization.** Every profile sees every listed account. A
+  fnmatch table mapping profiles to accounts was built and removed: the boundary that
+  matters is which items are in the allowlisted container, and a second permission layer
+  on profile names, which any caller chooses freely, protected nothing.
+- **No config file and no account discovery.** The feature is the env variables alone,
+  and only the accounts `CAMOUFOX_BITWARDEN_ACCOUNTS` names are ever touched: a data
+  directory found on disk is not consent to read it.
+- **Read-only.** Nothing is ever written to the vault: no item created, edited or moved.
+  An agent saving a password it just generated is a feature for a different tool.
+- **The tools are hidden when unconfigured, rather than the payload budget raised.**
+  `tests/payload_baseline.json` was deliberately left as it was: an unconfigured server
+  registers neither tool and carries no credentials block in its instructions, so the
+  users who never set `CAMOUFOX_BITWARDEN_ACCOUNTS` pay nothing in `tools/list` for it.

@@ -127,6 +127,27 @@ unforced `/shutdown` is refused on the same two conditions.
 
 The proxy caches no tool list, so a code change is picked up at the next idle respawn.
 
+The identity also carries a digest of the parsed [Bitwarden variables](credentials.md), so
+turning `CAMOUFOX_BITWARDEN_ACCOUNTS` on, or changing an account, the data root, an expiry
+or the allowlist name, makes the running daemon a mismatch, replaced under the same rules.
+
+A busy mismatched daemon is reused, so the proxy's own config decides what its client
+sees: it writes the server instructions' credentials block, and it strips
+`list_credentials` and `fill_credential` from the tool list and refuses a call to them
+unless the daemon's `/health` reports exactly the proxy's own credential digest, read on
+every listing and every credential call (no answer is a refusal). A proxy whose
+`CAMOUFOX_BITWARDEN_ACCOUNTS` is unset never shows them; a proxy configured for other
+accounts, another allowlist name or another expiry than the busy daemon it reuses gets
+the credentials block but no credential tools until that daemon is idle and replaced.
+
+## 🔐 Credentials in the daemon
+
+`bw` and the keyring run in the daemon, because it owns the sessions the credentials are
+typed into; the proxy never calls either. The daemon re-derives the Bitwarden config from
+the environment the spawning proxy hands it (`config.child_env()`), like every other
+variable. On Linux it reaches Secret Service over the session D-Bus, so it needs that bus
+(`DBUS_SESSION_BUS_ADDRESS`) in the environment it was spawned with.
+
 ## 🔁 When the daemon dies
 
 The daemon serves **stateless** HTTP: no MCP session id is ever issued, so there is nothing

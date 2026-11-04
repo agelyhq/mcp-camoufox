@@ -82,7 +82,8 @@ tracking protection alike.
 profile is a persistent browser context on disk. For the sites that need an account,
 open a visible window, sign in yourself with your password manager and your 2FA, and
 every later conversation reuses that session. The agent never sees your credentials.
-See [docs/profiles.md](docs/profiles.md).
+See [docs/profiles.md](docs/profiles.md). Opt-in, it can also sign in from your Bitwarden
+vault without ever seeing the password: [docs/credentials.md](docs/credentials.md).
 
 **🚦 Conversations cannot collide.** `profile` is required on every call except
 `list_sessions`, it has no default, and the profile is held under a cross-process lock.
@@ -107,7 +108,7 @@ and `navigate` take `observe`, which appends the resulting page state to the sam
 for a full snapshot, and `get_element` reads one property without writing JavaScript. Both
 `click` and `fill` also accept a selector directly: plain CSS, plus `:has-text("...")` and
 `text=...`. Screenshots downscale on request and log their real token cost. Errors are 1
-line, not a 40-line stack trace. 27 tools in total.
+line, not a 40-line stack trace. 27 tools in total, 29 with the opt-in Bitwarden pair.
 
 **💻 Linux, Windows and macOS.** Including an opt-in shared daemon so several
 conversations can use 1 browser process, over a Unix socket on POSIX and a

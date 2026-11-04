@@ -94,8 +94,8 @@ you and kept in the log, and neither is a place a password belongs.
 
 ### uid or selector
 
-`click`, `fill` and `upload_file` accept exactly one of the two. Passing both, or neither,
-is an error rather than a silent preference. `upload_file` is the one tool whose selector
+`click`, `fill`, `upload_file` and `fill_credential` accept exactly one of the two. Passing
+both, or neither, is an error rather than a silent preference. `upload_file` is the one tool whose selector
 binds a hidden match, since sites keep their file input `display:none` behind a button.
 
 Use a uid when you found the element in a snapshot. Use a selector when you already
@@ -138,6 +138,17 @@ allowed to return an image.
 | Tool | Key parameters | What it does |
 |---|---|---|
 | `list_console_messages` | `profile, levels?, limit?, include_preserved?` | Recent console messages, optionally filtered by level. |
+
+## 🔐 Credentials (opt-in)
+
+These 2 tools exist only when `CAMOUFOX_BITWARDEN_ACCOUNTS` is set; otherwise they are not
+registered and `tools/list` is unchanged. Setup and the security model are in
+[credentials.md](credentials.md).
+
+| Tool | Key parameters | What it does |
+|---|---|---|
+| `list_credentials` | `profile` | Lists, on 1 line, the reachable vault items of every configured account matching the current page: `N credential(s) for <domain>: <ref> "<name>" user=<username> fields=password,totp; ...`, then `\| locked: <accounts>` and `\| unavailable: <accounts>` when any. Usernames in clear, never a secret. |
+| `fill_credential` | `profile, ref, field, uid \| selector` | Types the item's `username`, `password` or `totp` into a text field with real key events, 1 key at a time, each preceded by a check that the field still holds focus and the page still matches the item; a password only into `<input type=password>`, a TOTP code only into an `<input>` of type `text`, `number`, `tel` or `password`, generated last with at least 5 s left in its period; any other element refused. Answers `ok`, `refused: <reason>` (`account <name> unavailable` when `bw` or the keyring fails, `focus left the field while typing`, `page changed while typing`) or `locked: <account>`. The value never appears in an argument or a result, and the field reads back as `<redacted N chars>` afterwards. |
 
 ## ⚠️ Errors
 

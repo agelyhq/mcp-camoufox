@@ -82,6 +82,17 @@ for an element that has none.
               "text": "Save changes", "resolved": true}]}
 ```
 
+On `list_credentials` and `fill_credential` records, which exist only with
+[credentials](credentials.md) configured: `credential`, an object that never holds a
+value. A fill records `ref`, `account`, `domain`, `field` and `result`; a listing records
+`count`, `locked` and `unavailable`, the accounts that answered locked or failed.
+
+```json
+{"tool": "fill_credential", "args": {"ref": "agely/0b6f...", "field": "password", "selector": "#pw"},
+ "result": "ok", "credential": {"ref": "agely/0b6f...", "account": "agely",
+ "domain": "example.com", "field": "password", "result": "ok"}}
+```
+
 2 lifecycle markers also land in `_server.jsonl`: a `server_start` record with a
 config snapshot (proxy redacted to scheme and host), and a `session_closed` record per
 profile, written both when a session is closed explicitly and when the server exits
@@ -194,6 +205,17 @@ nothing else on the list catches.
 - Nothing leaves the machine either way, but read a log before pasting it into an issue.
 
 Records also contain URLs, which can carry tokens in a query string.
+
+## 🔐 Values filled from a vault
+
+The word list above judges names, and nothing remembers a value to redact it later. A
+credential `fill_credential` types never enters a record by construction: its `args`
+carry a ref and a field name, its `result` is a fixed word, and its `credential` field
+holds descriptions only. The field it typed into is marked (the mark, never the value)
+and reads back as `<redacted N chars>` in a snapshot or `get_element`, and every request
+the tab issues from the first credential fill on has its POST body withheld whole. What
+a page does with the value otherwise, echoing it into its text or a response, is read
+back like any other page content (see "Limits, stated" in [credentials.md](credentials.md)).
 
 ## 🍪 Credentials in a captured request
 

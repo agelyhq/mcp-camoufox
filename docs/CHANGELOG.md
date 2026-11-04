@@ -6,6 +6,82 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Credential filling from a Bitwarden vault, opt-in.** Off unless
+  `CAMOUFOX_BITWARDEN_ACCOUNTS` lists account names (`agely,perso`); unset or blank, the
+  2 tools are not registered, `bw` never runs and `keyring` is never imported, so the
+  default `tools/list` and `tests/payload_baseline.json` are unchanged. Each account's
+  `bw` data directory is `<CAMOUFOX_BITWARDEN_DATA_ROOT>/<name>` (default
+  `~/.config/bitwarden-cli`); sessions expire 12 h after unlock, overridable per account
+  with `CAMOUFOX_BITWARDEN_EXPIRY_HOURS=name=hours,...`; `bw` is taken from `PATH`;
+  `CAMOUFOX_BITWARDEN_KEYRING` names another keyring backend class. Needs the
+  `mcp-camoufox[bitwarden]` extra (`keyring`, `publicsuffixlist`).
+  `list_credentials(profile)` answers 1 line of `<account>/<item-id>` refs, item names,
+  usernames and field names for the current page across every listed account, plus
+  `| locked: <accounts>` and `| unavailable: <accounts>` (a failing account never hides
+  the others). `fill_credential(profile, ref, field, uid | selector)` types the username,
+  password or a TOTP with real key events through the fill path into a text field only (a
+  select, checkbox, radio, colour, range, button or disabled field is refused before any
+  key; a password only into `<input type=password>`, a TOTP only into an `<input>` of
+  type `text`, `number`, `tel` or `password`), 1 key at a time, each preceded by a check
+  that the field still holds focus and the URL still matches the item (a page moving focus
+  to a decoy or an `<iframe>`, a multi-box OTP widget, a URL change: a refusal, no key
+  leaves the field). The TOTP comes from `bw get totp` run last, right before typing, never
+  with under 5 s left in its period (the next one is waited for, bounded). It answers
+  `ok`, `refused: <reason>` (`account <name> unavailable` when `bw`, `bw sync` or the
+  keyring fails; `focus left the field while typing`; `page changed while typing`) or
+  `locked: <account>`. The field typed into is marked in the element store, never its
+  value, so `snapshot`, `find`, `observe` and `get_element` render it `<redacted N chars>`
+  with N the value's length; the tab's network log is marked too, and every request issued
+  after the first credential fill has its POST body withheld by `get_network_request` and
+  its query string by `list_network_requests` and `get_network_request` (a GET form puts
+  the secret in the URL; the page line, `list_pages` and telemetry `url` still show it, a
+  stated limit). Every profile
+  reaches every listed account. Only items in an organisation collection or an
+  individual-vault folder named `CAMOUFOX_BITWARDEN_ALLOWLIST` (default `Agents`,
+  resolved by name, after a `bw sync` at most 60 s old so a revocation in Bitwarden applies
+  within a minute; a failed sync fails the call) are reachable; the rest read as absent.
+  Domain binding follows Bitwarden's 6 URI match types on the current main-frame URL,
+  re-checked right before typing and before every key, eTLD+1 from the bundled Public
+  Suffix List; Starts with and Exact compare scheme, host and port parsed, then the path,
+  so `https://bank.com` never matches `https://bank.com.evil.example`; an item without a
+  URI is never fillable, the page must be https unless the URI is http, and a regex
+  reaches an http page only when it starts with `http:`. `SERVER_INSTRUCTIONS`
+  gains a CREDENTIALS block only when configured.
+- **`mcp-camoufox bitwarden unlock <account>`, `lock <account>|--all` and
+  `status [account ...]`.** `unlock` and `lock` take any valid account name, listed or
+  not, and print the bw data dir they used. Unlock first locks and forgets an expired key,
+  then reads the master password with `getpass`, runs `bw unlock --raw --passwordenv`,
+  and stores `{"v": 2, "session", "unlocked_at", "appdata_dir"}` in the OS keyring (service `mcp-camoufox-bitwarden`, username the account); a wrong password
+  says so; Ctrl-C or EOF at the prompt prints one line, no traceback. The server never
+  prompts. Past expiry, or with an unlock time in the future, the next call, or the
+  server's own sweep (at start, every 5 minutes, at shutdown), runs `bw lock` and deletes
+  the entry, only while it is still the expired or rejected key (re-read before `bw lock`,
+  compare-and-delete, so an `unlock` from another process mid-call survives); a missing,
+  unparsable, version-1 or other-format entry reads as locked, and so does a key unlocked
+  in another bw data dir than the server's (logged with both dirs); `lock` runs `bw lock`
+  even when the keyring cannot be read; and one stored by hand with `secret-tool store
+  service=bitwarden-cli` is never read. Every `bw` call gets that account's
+  `BITWARDENCLI_APPDATA_DIR` and `BW_SESSION` in its environment only, every ambient
+  `BW_*`/`BITWARDENCLI_*` removed, and `--nointeraction`; never `bw serve`, never a write.
+- **No secret cache.** Secrets are held as `Secret` (repr `<secret>`) for the one call
+  that uses them; `bw` and the keyring are asked again on every listing and fill.
+  Redaction is by construction: no vault value is ever written into a returned or logged
+  string, and every exception raised while typing is replaced by one naming its type. A page
+  that echoes a typed value back is read like any other content (a stated limit).
+  Telemetry gains a `credential` field (`ref`, `account`, `domain`, `field`, `result`, or
+  `count`, `locked` and `unavailable`), never a value. `ToolDeps` gains the optional
+  `credentials`. With the daemon on, `bw` and the keyring run in the daemon, and its
+  identity includes a digest of the parsed variables; a proxy strips the 2 tools and
+  refuses their calls unless the daemon's `/health` reports the proxy's own digest, so a
+  reused busy daemon never serves a client another client's accounts or allowlist. Vault URIs of a non-web scheme
+  (`androidapp://`, `iosapp://`) never match a web page, and hosts are compared in
+  punycode. Code: `config_bitwarden.py`,
+  `credentials/`, `tools/list_credentials.py`, `tools/fill_credential.py`,
+  `tools/_credential_notes.py`, `tools/_credential_fill.py`, `dom/guarded_typing.py`,
+  `daemon/credential_gate.py`. Docs: `docs/credentials.md`.
+
 ## [0.4.5] - 2026-10-07
 
 ### Fixed

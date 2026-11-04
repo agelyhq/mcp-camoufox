@@ -30,6 +30,11 @@ out).
 | `CAMOUFOX_DAEMON` | `false` | `true` routes everything through a shared daemon. See [daemon.md](daemon.md). |
 | `CAMOUFOX_DAEMON_TTL` | `1800` | Daemon idle shutdown, in seconds, counted once no proxy holds a lease, no browser session is open and no request is in flight. Only meaningful with the daemon on. |
 | `CAMOUFOX_DAEMON_LEASE_INTERVAL` | `30` | Seconds between a proxy's lease renewals, above 0 and at most 300. A lease lapses after 3 missed intervals, so a proxy killed without a clean exit stops holding the daemon about 90 s later. Only meaningful with the daemon on. |
+| `CAMOUFOX_BITWARDEN_ACCOUNTS` | unset (off) | Comma-separated Bitwarden account names. Setting it turns on credential filling and the 2 tools that do it; unset, nothing below is read. Needs the `mcp-camoufox[bitwarden]` extra. See [credentials.md](credentials.md). |
+| `CAMOUFOX_BITWARDEN_DATA_ROOT` | `~/.config/bitwarden-cli` | Parent of each account's `bw` data directory, `<root>/<name>`. |
+| `CAMOUFOX_BITWARDEN_EXPIRY_HOURS` | `12` per account | Per-account session lifetime overrides, `name=hours,...`. |
+| `CAMOUFOX_BITWARDEN_ALLOWLIST` | `Agents` | Name of the collections and folders whose items are reachable. |
+| `CAMOUFOX_BITWARDEN_KEYRING` | the OS keyring | A keyring backend class to hold the session keys instead of the OS one. For testing and unusual setups. |
 
 ## 🪟 Window modes
 

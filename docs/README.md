@@ -12,6 +12,7 @@ Start with [getting-started.md](getting-started.md) and come back for the rest.
 | [isolation.md](isolation.md) | Running several conversations at once without them fighting over a browser. |
 | [tools.md](tools.md) | Every tool, its parameters, and the errors it can return. |
 | [configuration.md](configuration.md) | Every environment variable, the window modes, and where files go. |
+| [credentials.md](credentials.md) | Opt-in sign-in from a Bitwarden vault, without the agent ever seeing a password. |
 
 ## 🔬 Going further
 

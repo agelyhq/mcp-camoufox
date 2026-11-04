@@ -17,10 +17,10 @@ must survive that project's maintainer reading it.
 ## Architecture
 
 `src/camoufox_mcp/`: `server.py` (entrypoint), `bootstrap.py` (composition root, holds
-`SERVER_INSTRUCTIONS`), `config.py` (the only reader of `os.environ`), `updater/`,
-`telemetry.py`, `profile_name.py`, `deadlines.py` (`bounded()`), then `sessions/`, `dom/`
-with its numbered `dom/js/` bundle, `tools/` (one file per tool), and the opt-in
-`daemon/`. File-by-file map in `docs/architecture.md`.
+`SERVER_INSTRUCTIONS`), `config.py` (the only reader of `os.environ`, split into
+`config_daemon.py`/`config_bitwarden.py`), `updater/`, `telemetry.py`, `profile_name.py`,
+`deadlines.py` (`bounded()`), `sessions/`, `dom/` with its numbered `dom/js/` bundle, `tools/`
+(one file per tool), the opt-in `daemon/` and `credentials/`. Map: `docs/architecture.md`.
 
 Dependencies point inward: `tools/` uses `sessions/` and `dom/`, which use `config.py`.
 `tools/` never touches Playwright except through `page.raw`.
@@ -35,14 +35,14 @@ differentiators, credits), never grows a reference section, and names no other p
 - One public tool per file in `tools/`. File exports `def register(mcp, deps) -> None` and
   registers exactly one handler via `@tool(mcp, deps)`; never add `@mcp.tool` too. First
   positional param is `profile: str`, except `list_sessions` which takes none and logs to
-  `_server.jsonl`. `deps: ToolDeps` (frozen: `config`, `sessions`, `telemetry`) is injected
-  at registration via closure; never read `ctx.lifespan_context` for it.
+  `_server.jsonl`. `deps: ToolDeps` (frozen: `config`, `sessions`, `telemetry`, optional
+  `credentials`) is injected at registration via closure; never `ctx.lifespan_context`.
 - Tools never raise out. The `@tool` wrapper (`tools/_errors.py`) converts every exception
   to a **one-line** `"Error: <Type>: <msg>"` (`"Timeout: <msg>"` for `TimeoutError`):
   Playwright's "Call log:" tail stripped, newlines folded, bare `Error` rendered as
   `PlaywrightError`. Tool bodies are pure happy path returning `str`; no generic
-  try/except. An off-contract exception type also leaves a full traceback in the server
-  log, which is how the 133-occurrence `UnicodeDecodeError` went unexplained for a month.
+  try/except. An off-contract exception type also leaves a full traceback in the server log
+  (without it, a 133-occurrence `UnicodeDecodeError` went unexplained for a month).
 - `screenshot` is the sole image tool; it returns `[note, Image]` when `max_width` scaling
   applies (the note carries the click_at multiplier). All others return `str`, never a raw
   Playwright object.
@@ -54,24 +54,23 @@ differentiators, credits), never grows a reference section, and names no other p
 
 - `config.py` is the only reader of `os.environ`; everything else reads `deps.config`. A
   subprocess (the daemon, the fetch child) gets `config.child_env()`, a copy it re-derives its
-  own `ServerConfig` from, so no spawner reads the environment itself. The one exemption is
-  `dom/upload_path.py` expanding `~`, `$VAR` and `%VAR%` in a caller-typed `file_path`: that
-  is user input resolved against the environment of the process doing the reading (the
-  daemon's, when it is on), not server configuration.
+  own `ServerConfig` from, so no spawner reads the environment. Sole exemption:
+  `dom/upload_path.py` expanding `~`/`$VAR`/`%VAR%` in a caller-typed `file_path`, user input
+  resolved in the reading process (the daemon, when on), not server configuration.
 - Session-creation options apply at a profile's first launch only; `navigate` resolves them
   into the frozen `SessionInitOptions` `get_or_create` takes, so no keyword travels untyped.
 - `click`/`fill`/`upload_file` take `uid` XOR `selector`, resolved through `tools/_target.py`
   so the rule and its wording live in 1 place: a selector is polled until visible, gets a uid,
   and converges. `upload_file` alone binds with `visible=False`: a site's file input is
   usually `display:none` behind an "Add media" button, and the gate would leave it unreachable.
-- `upload_file`'s `file_path` is an absolute native path on the machine running the server:
-  `dom/upload_path.py` strips it, drops one pair of quotes, converts a `file:` URI, expands
-  `%VAR%`/`$VAR` and `~`, and refuses a relative path naming the cwd, touching no disk;
-  `dom/upload_read.py` then renders every `stat` or read failure with strerror, errno and
-  the checked path, and runs the read on a daemon thread under `READ_TIMEOUT`. Every Windows
-  rule keys on the path's flavour, a public keyword of `resolve_upload_path`, never on
-  `os.name`, so `tests/test_upload_win32.py` drives it on Linux. `dom/upload.py` orders the
-  steps and owns the size ceiling; the MIME type is sniffed from the bytes before `mimetypes`.
+- `upload_file`'s `file_path` is an absolute native path on the server's machine:
+  `dom/upload_path.py` strips it, drops 1 pair of quotes, converts a `file:` URI, expands
+  `%VAR%`/`$VAR`/`~`, refuses a relative path naming the cwd, touching no disk;
+  `dom/upload_read.py` renders every `stat`/read failure with strerror, errno and the path,
+  reading on a daemon thread under `READ_TIMEOUT`. Windows rules key on the path's flavour
+  (public keyword of `resolve_upload_path`), never `os.name`, so
+  `tests/test_upload_win32.py` runs on Linux. `dom/upload.py` orders steps, owns the size
+  cap, sniffs MIME before `mimetypes`.
 - Closed sets of accepted words go through `_errors.validate_choice` before any side effect.
 - `observe` is appended by the `@tool` wrapper, never by a tool body, and capped at 4000 chars
   in both modes; `'screenshot'` is not a mode: it would break the sole-image-tool invariant.
@@ -80,21 +79,19 @@ differentiators, credits), never grows a reference section, and names no other p
   '<uid>'; take a new snapshot`, and `ProfileInUseError: profile '<p>' is locked by another
   process`. Profile names are validated before they reach a path: `profile_name.py`.
 - Telemetry is automatic via `@tool`; never log manually. A tool needing more than the shared
-  fields declares a hook at registration, not a wrapper name test; `tools/_target_notes.py`
-  caps every string it writes. Only `args` is redacted, so no layer may quote a typed value
-  into a message and a credential is elided where it is RENDERED: a fill value goes when ANY
-  of the field's 4 names looks secret or nothing resolved; `Cookie`/`Authorization` values
-  and secret-named POST fields go in `_net_secrets.py`. Reference: `docs/telemetry.md`.
+  fields declares a hook at registration, not a wrapper name test; `_target_notes.py` caps
+  every string. Only `args` is redacted, so no layer quotes a typed value into a message and a
+  credential is elided where RENDERED: a fill value when ANY of the field's 4 names looks
+  secret or nothing resolved; `Cookie`/`Authorization` and secret-named POST fields in
+  `_net_secrets.py`. See `docs/telemetry.md`.
 
 ## Invariants
 
-- `tools/__init__.py` auto-discovers modules via `pkgutil` and calls each
-  `register(mcp, deps)`, so parallel additions never merge-conflict over a list. A module
-  without `register` raises at startup: a composition defect must not quietly shrink the
-  advertised surface.
-- `SessionManager` is the only owner of live `Session` objects, created lazily on first
-  use and never at startup. Launching locks per profile, never process-wide, and every
-  teardown step runs under `deadlines.bounded` so a wedged tab cannot hang the exit.
+- `tools/__init__.py` auto-discovers modules via `pkgutil` and calls each `register(mcp,
+  deps)`, so parallel additions never merge-conflict over a list. A module without
+  `register` raises at startup: a composition defect must not quietly shrink the surface.
+- `SessionManager` alone owns live `Session`s, created lazily, never at startup. Launching
+  locks per profile, never process-wide; every teardown step runs under `deadlines.bounded`.
 - The per-tab monitors rotate on the tab's own navigations, **main frame only**, and the
   network one **by entry id**: the commit comes from the content process while requests come
   from the HTTP layer, so a new document's fetch can sit in the ring, answered, before the
@@ -103,13 +100,13 @@ differentiators, credits), never grows a reference section, and names no other p
   `keyboard`, `screenshot`, `goto`, `wait_for_load_state`; `screenshot` must pass
   `caret="initial"`; `evaluate_handle` may only ever build the registry object. Banned
   repo-wide: `locator()`, `query_selector`, `wait_for_selector`, `wait_for_function`,
-  `page.<action>(selector, ...)`, every `ElementHandle` action. Both reasons are measured
-  in `docs/architecture.md`. No tab subscribes to `filechooser`: the driver carries that
-  event as an `ElementHandle`, whose construction alone installs the injected script (measured,
-  `docs/decisions.md`), so a page-driven `input.click()` opens the native dialog and the
-  answer is the UPLOADING guidance plus the selector route; `tests/test_driver_footprint.py`
-  fails if the subscription returns under any spelling, and pins the `raw` allowlist above
-  by reading every `.raw.<attr>` under `src/`. Guarded by `tests/test_no_markers.py`, whose probes
+  `page.<action>(selector, ...)`, every `ElementHandle` action (both reasons measured in
+  `docs/architecture.md`). No tab subscribes to `filechooser`: the driver carries it as an
+  `ElementHandle`, whose construction alone installs the injected script (`docs/decisions.md`),
+  so a page-driven `input.click()` opens the native dialog; the answer is the UPLOADING
+  guidance plus the selector route. `tests/test_driver_footprint.py` fails if the subscription
+  returns under any spelling and pins the `raw` allowlist by reading every `.raw.<attr>` under
+  `src/`. Guarded by `tests/test_no_markers.py`, whose probes
   (`tests/probes.py`) are proved able to detect each signal before asserting its absence,
   refuse a document the parser has not finished, name every mutation's target, and run with
   no extension at all: Camoufox ships uBlock Origin, excluded only when EITHER
@@ -127,30 +124,28 @@ differentiators, credits), never grows a reference section, and names no other p
   other tab or document refuses it. Numbers carry no document order. A closed tab raises
   `TargetClosedError`, never the stale-uid string.
 - `dom/` takes any page-protocol object, importing neither `sessions/` types nor Playwright.
-- Startup auto-update is fail-open AND non-blocking: only a cold install blocks, the version
-  check runs in a background task throttled by a 24h stamp that only a completed refresh
-  writes, and never writes inside site-packages. Every fetch runs in a child process
-  (`updater/child.py` spawns `python -m camoufox_mcp.updater.fetch`, stdin and stdout on the
-  null device, a bounded stderr tail as the failure message); the parent keeps the offline
-  half (disk reads, activating the pin, the stamp) and terminates the child on shutdown,
-  draining stderr while it waits: `Process.wait()` resolves only after every pipe hits EOF,
-  and a reader paused on an unread backlog never sees one. The child's own `set_active`
-  (camoufox does it on every install) is overridden by the parent re-asserting the pin.
+- Startup auto-update is fail-open AND non-blocking: only a cold install blocks; the version
+  check runs in a background task throttled by a 24h stamp only a completed refresh writes,
+  never writing inside site-packages. Every fetch runs in a child (`updater/child.py` spawns
+  `python -m camoufox_mcp.updater.fetch`, stdin/stdout on the null device, a bounded stderr
+  tail as failure message); the parent keeps the offline half (disk reads, pin, stamp) and
+  terminates the child on shutdown, draining stderr while it waits: `Process.wait()` resolves
+  only once every pipe hits EOF, which a reader paused on an unread backlog never sees. The
+  child's own `set_active` (camoufox does it on every install) is overridden by the parent.
 - **This process never assigns `sys.stdout` or `sys.stderr`.** A redirect is process-global
   whichever thread enters it, and fastmcp 4 suspends between our lifespan's `yield` and the
-  stdio transport's claim on fd 1: a refresh that swapped the streams from a worker thread in
-  that window handed mcp a `StringIO`, and every fresh install died before `initialize` was
-  answered. Guarded by `tests/test_no_stream_swaps.py`, whose single exemption is
-  `sessions/quiet.py`, around a launch, safe because a session can only be created by a tool
-  call, which can only arrive over a transport that already owns fd 1.
+  stdio transport's claim on fd 1: a worker-thread swap in that window handed mcp a
+  `StringIO`, and every fresh install died before `initialize`. Guarded by
+  `tests/test_no_stream_swaps.py`; sole exemption `sessions/quiet.py` around a launch, safe
+  because only a tool call, over a transport already owning fd 1, creates a session.
 - `humanize` is opt-in and off by default: a missed `hit-renderer` ack wedges a
   process-global dispatch chain with no timeout, measured at 2,004,856 ms in production.
   When set it must reach Camoufox as a **float**: `bool` subclasses `int`, "not a double".
-- `block_trackers=false`, a `navigate` session-creation option, is the ONLY thing that makes
-  this server send `firefox_user_prefs`; it sets no Firefox preference otherwise. Juggler
-  pushes them at `Browser.enable`, after startup, onto the USER branch of a persistent
-  profile, so Firefox keeps them in `prefs.js`: it is a one-way door for that profile, and
-  only its uBO exclusion is per-launch. The 7 measured keys: `launch.py:TRACKER_PREFS_OFF`.
+- `block_trackers=false` (a `navigate` creation option) is the ONLY thing that sends
+  `firefox_user_prefs`; no other Firefox preference is ever set. Juggler pushes them at
+  `Browser.enable` onto a persistent profile's USER branch, so `prefs.js` keeps them: a
+  one-way door for that profile; only the uBO exclusion is per-launch. The 7 measured keys:
+  `launch.py:TRACKER_PREFS_OFF`.
 - `CAMOUFOX_HEADLESS` unset means a visible window (needs desktop GL); `virtual` (Xvfb) is
   the reliable invisible mode, **Linux-only**, and each launch gets its own `env` so the
   modes coexist. `CAMOUFOX_BROWSER_VERSION` pins the build; unset, the launcher chases
@@ -160,30 +155,35 @@ differentiators, credits), never grows a reference section, and names no other p
   exits only at zero sessions, in-flight requests AND live proxy leases (`lease.py`). The
   daemon is stateless HTTP, so a replacement is silent: the lease's `pid`/`started_at`
   reports it, once, before the call. `daemon/endpoint.py` abstracts the channel,
-  `endpoint_unix.py`/`endpoint_loopback.py` implement it, `endpoint_resolving.py`
-  re-resolves the advert per request. Every exit is a
-  signal that uvicorn re-raises, so NOTHING after `run_http_async` runs, `finally` included:
-  cleanup goes in `lifecycle.cleanup_on_termination`. An advert is removed only by its
-  proven owner, proof taken at `bind()`. Details in `docs/daemon.md`.
+  `endpoint_unix.py`/`endpoint_loopback.py` implement it, `endpoint_resolving.py` re-resolves
+  the advert per request. Every exit is a signal uvicorn re-raises, so NOTHING after
+  `run_http_async` runs, `finally` included: cleanup is `lifecycle.cleanup_on_termination`.
+  Only an advert's proven owner (proof at `bind()`) removes it. See `docs/daemon.md`.
+- **Credentials** (`credentials/`, `docs/credentials.md`): unset `CAMOUFOX_BITWARDEN_ACCOUNTS`
+  means 0 tools, no CREDENTIALS block, no `bw`, no `keyring`. NO secret cache: a `Secret`
+  lives 1 call, `bw` re-runs each time (after a `bw sync` <= 60 s old), TOTP made last;
+  redaction by construction. Every key bound to the gated field and URL (`guarded_typing.py`).
+  No per-profile accounts. `bw` env: appdata dir, `BW_*` dropped; never prompt or write: users
+  unlock via the `mcp-camoufox bitwarden` CLI (`credentials/cli.py`). Tests: `fake_bw.py`.
 
 ## Build / lint / test
 
 `make install`, `make lint` (must exit 0), `make format`, `make test` (real Camoufox plus a
 local Flask, offline), `make run`. `make build` proves the runtime deps install without the
-dev extra, and every target that is not `install` names its environment or its extra: a bare
-`uv sync --no-dev` on the shared `.venv` uninstalls pytest and ruff, after which `uv run`
-runs a PATH binary against foreign site-packages instead of failing. The only CI is `.github/workflows/release.yml`: a version
-tag builds, refuses a tag disagreeing with the built version, runs the WHOLE suite on the
-runner, then publishes through OIDC behind a manual approval. Lint is not in it, it runs
-here. The runner covers **3.12 and 3.13**, both `requires-python` accepts, because a 3.13
-stdlib behaviour once satisfied an assertion our own code owed; `make test-oldest` runs 3.12
-locally. `make test-latest` (also in `release.yml`) runs `tests/test_stdio_startup.py` on the
-UNLOCKED resolution `uv tool install` gives users: `uv.lock` binds only `uv sync`, fastmcp is
+dev extra; every target but `install` names its environment or extra: a bare `uv sync
+--no-dev` on the shared `.venv` uninstalls pytest and ruff, then `uv run` runs a PATH binary
+against foreign site-packages instead of failing. The only CI is `release.yml`: a version
+tag builds, refuses a tag disagreeing with the built version, runs the WHOLE suite, then
+publishes through OIDC behind a manual approval. Lint is not in it, it runs here. The runner
+covers **3.12 and 3.13**, both `requires-python` accepts, because a 3.13 stdlib behaviour
+once satisfied an assertion our code owed; `make test-oldest` runs 3.12 locally. `make
+test-latest` (also in `release.yml`) runs `tests/test_stdio_startup.py` on the UNLOCKED
+resolution `uv tool install` gives users: `uv.lock` binds only `uv sync`, fastmcp is
 unbounded above, and the 0.4.0 stdio crash reproduced only on fastmcp 4 / mcp 2 while the
-locked 3.4.4 / 1.26 stack passed with the bug present. A relock below fastmcp 4 does not
-retire that target. **No test may wait a duration before asserting**: wait for the
-appearance, deadline as guardrail, via `tests/waits.py:poll_until`. Shared test code lives
-only in `tests/`; `tools/list` is budgeted in `tests/payload_baseline.json`.
+locked 3.4.4 / 1.26 stack passed with the bug present; a relock below fastmcp 4 does not
+retire it. **No test may wait a duration before asserting**: wait for the appearance,
+deadline as guardrail, via `tests/waits.py:poll_until`. Shared test code lives only in
+`tests/`; `tools/list` is budgeted in `tests/payload_baseline.json`.
 
 ## Out of scope
 
