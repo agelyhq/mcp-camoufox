@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Any
 from camoufox_mcp.dom import PollExpiredError, locate_visible, poll_until
 from camoufox_mcp.tools._base import DEFAULT_TIMEOUT_MS, get_page, get_session, tool
 from camoufox_mcp.tools._errors import validate_choice
-from camoufox_mcp.tools._text import render_capped
+from camoufox_mcp.tools._text import DEFAULT_MAX_CHARS, DEFAULT_MAX_ITEMS, render_capped
 
 if TYPE_CHECKING:
     from fastmcp import FastMCP
@@ -18,8 +18,6 @@ _VALID_CONDITIONS = ("load", "selector", "network_idle", "predicate")
 # Both values this tool reports come from a caller-supplied expression, so they answer
 # to the caps `evaluate` answers to: uncapped, an innerHTML return is unbounded, and a
 # node comes back as the raw "ref: <Node>" marker instead of the refusal it deserves.
-_DEFAULT_MAX_CHARS = 20000
-_MAX_ITEMS = 200
 
 
 def register(mcp: FastMCP, deps: ToolDeps) -> None:
@@ -31,7 +29,7 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
         expression: str | None = None,
         return_expression: str | None = None,
         timeout: int = DEFAULT_TIMEOUT_MS,
-        max_chars: int = _DEFAULT_MAX_CHARS,
+        max_chars: int = DEFAULT_MAX_CHARS,
     ) -> str:
         """Wait for a page condition, instead of polling with ``evaluate``.
 
@@ -63,7 +61,7 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
 
         if return_expression:
             returned = await page.evaluate(return_expression)
-            base += f" => {render_capped(returned, max_chars, _MAX_ITEMS)}"
+            base += f" => {render_capped(returned, max_chars, DEFAULT_MAX_ITEMS)}"
         return base
 
 
@@ -89,6 +87,6 @@ async def _wait_predicate(
     try:
         await poll_until(probe, bool, deadline=timeout / 1000)
     except PollExpiredError as expired:
-        last = render_capped(expired.last, max_chars, _MAX_ITEMS)
+        last = render_capped(expired.last, max_chars, DEFAULT_MAX_ITEMS)
         raise TimeoutError(f"predicate stayed falsy for {timeout}ms; last value: {last}") from None
     return "Condition met: predicate"

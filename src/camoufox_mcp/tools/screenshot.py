@@ -38,10 +38,7 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
         if uid is not None:
             hit = await resolve(page, uid)
             clip = {"x": hit.left, "y": hit.top, "width": hit.width, "height": hit.height}
-            # caret="initial" stops the driver writing an inline caret-color onto
-            # every field before capturing; the clip is viewport-relative, which is
-            # what the non-fullPage path expects.
-            png = await page.raw.screenshot(type="png", clip=clip, caret="initial")
+            png = await page.screenshot(clip=clip)
         else:
             png = await page.screenshot(full_page=full_page)
         return _maybe_downscale(png, max_width)

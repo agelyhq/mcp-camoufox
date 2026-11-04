@@ -82,6 +82,7 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             result += f" (options ignored: {', '.join(supplied)}; session already active)"
         return result
 
-    def _supplied_names(**options: object) -> list[str]:
-        """The creation options this call actually named, for the "ignored" note."""
-        return sorted(name for name, value in options.items() if value is not None)
+
+def _supplied_names(**options: object) -> list[str]:
+    """The creation options this call actually named, for the "ignored" note."""
+    return sorted(name for name, value in options.items() if value is not None)

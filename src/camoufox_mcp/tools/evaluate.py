@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Any
 from camoufox_mcp.dom import evaluate_with_uids
 from camoufox_mcp.telemetry_intent import evaluate_analytics
 from camoufox_mcp.tools._base import get_page, get_session, tool
-from camoufox_mcp.tools._text import render_capped
+from camoufox_mcp.tools._text import DEFAULT_MAX_CHARS, DEFAULT_MAX_ITEMS, render_capped
 
 if TYPE_CHECKING:
     from fastmcp import FastMCP
@@ -30,8 +30,8 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
         profile: str,
         script: str,
         uids: list[str] | None = None,
-        max_chars: int = 20000,
-        max_items: int = 200,
+        max_chars: int = DEFAULT_MAX_CHARS,
+        max_items: int = DEFAULT_MAX_ITEMS,
     ) -> str:
         """Run a JavaScript expression in the active tab and return its JSON result.
 

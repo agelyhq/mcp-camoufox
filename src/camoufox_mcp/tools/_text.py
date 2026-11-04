@@ -31,6 +31,11 @@ _ROOT = "result"
 # says so where it is declared, because sending a caller after a knob it cannot reach
 # is worse than telling it the cap is fixed.
 RAISE_MAX_CHARS = "Raise max_chars to see more"
+
+# The default caps of every tool returning a caller-supplied value (evaluate, wait_for)
+# or a document read (get_html), declared once so they cannot drift apart.
+DEFAULT_MAX_CHARS = 20000
+DEFAULT_MAX_ITEMS = 200
 _JSON_FRAGMENT = "Cut mid-value, so this is a fragment and not valid JSON. " + RAISE_MAX_CHARS
 
 

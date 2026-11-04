@@ -21,7 +21,14 @@ from typing import TYPE_CHECKING
 
 from camoufox_mcp.credentials.errors import CredentialError
 from camoufox_mcp.credentials.uri_match import item_matches
-from camoufox_mcp.dom import FocusLostError, PageMovedError, fill_field, stale_uid, vault_filled
+from camoufox_mcp.dom import (
+    PAGE_MOVED,
+    FocusLostError,
+    PageMovedError,
+    fill_field,
+    stale_uid,
+    vault_filled,
+)
 from camoufox_mcp.tools._errors import error_type_name
 
 if TYPE_CHECKING:
@@ -33,8 +40,6 @@ if TYPE_CHECKING:
     from camoufox_mcp.sessions import Page
 
 PAGE_CHANGED = "page changed before typing"
-PAGE_CHANGED_WHILE_TYPING = "page changed while typing"
-FOCUS_LEFT = "focus left the field while typing"
 NOT_A_TEXT_FIELD = "element <{tag}> is not a text field"
 DISABLED_FIELD = "element <{tag}> is disabled"
 NOT_A_PASSWORD_FIELD = "a password goes only into an <input type=password>"
@@ -112,14 +117,12 @@ async def type_secret(
         )
     except _NotTypeableError as refused:
         return refused.reason
-    except FocusLostError:
-        return FOCUS_LEFT
-    except PageMovedError:
-        return PAGE_CHANGED_WHILE_TYPING
+    except (FocusLostError, PageMovedError) as moved:
+        return str(moved)
     except Exception as exc:
         raise _without_text(exc, uid) from None
     if not await _same_document(page, uid) or not item_matches(page.url, uris):
-        return PAGE_CHANGED_WHILE_TYPING
+        return PAGE_MOVED
     return None
 
 

@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 from camoufox_mcp.dom import MARKUP_MODES, read_markup
 from camoufox_mcp.tools._base import get_page, get_session, tool
 from camoufox_mcp.tools._errors import validate_choice
-from camoufox_mcp.tools._text import truncate_chars
+from camoufox_mcp.tools._text import DEFAULT_MAX_CHARS, truncate_chars
 
 if TYPE_CHECKING:
     from fastmcp import FastMCP
@@ -18,7 +18,7 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
     async def get_html(
         profile: str,
         selector: str | None = None,
-        max_chars: int = 20000,
+        max_chars: int = DEFAULT_MAX_CHARS,
         strip_scripts: bool = True,
         mode: str = "html",
     ) -> str:
