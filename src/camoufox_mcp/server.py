@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import sys
 from datetime import UTC, datetime
 
 from camoufox_mcp.bootstrap import build_server
@@ -24,6 +25,12 @@ def _configure_logging(config: ServerConfig) -> None:
 
 
 def main() -> None:
+    if sys.argv[1:2] == ["bitwarden"]:
+        # Dispatched before config and logging: the CLI talks to a terminal, not to an
+        # MCP client, and must not open a server log nor parse the server environment.
+        from camoufox_mcp.credentials.cli import run_cli
+
+        raise SystemExit(run_cli(sys.argv[2:]))
     config = ServerConfig.from_env()
     _configure_logging(config)
     if config.daemon_enabled:

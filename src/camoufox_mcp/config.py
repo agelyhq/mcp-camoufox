@@ -6,6 +6,7 @@ from pathlib import Path
 
 from platformdirs import user_data_dir
 
+from camoufox_mcp.config_bitwarden import BitwardenConfig, load_bitwarden_config
 from camoufox_mcp.config_daemon import parse_daemon_ttl, parse_lease_interval
 from camoufox_mcp.proxy_url import parse_proxy
 from camoufox_mcp.session_defaults import SessionDefaults
@@ -105,6 +106,7 @@ class ServerConfig:
     daemon_enabled: bool
     daemon_ttl_seconds: int
     daemon_lease_interval_seconds: float
+    bitwarden: BitwardenConfig | None = None
 
     @property
     def geoip_forced(self) -> bool:
@@ -191,7 +193,17 @@ class ServerConfig:
             daemon_lease_interval_seconds=parse_lease_interval(
                 os.getenv("CAMOUFOX_DAEMON_LEASE_INTERVAL")
             ),
+            bitwarden=bitwarden_from_env(),
         )
+
+
+def bitwarden_from_env(*, require_accounts: bool = True) -> BitwardenConfig | None:
+    """The opt-in Bitwarden configuration, or ``None`` when no account is listed.
+
+    ``require_accounts=False`` is the unlock CLI's view: it may name an account the
+    shell's environment does not list.
+    """
+    return load_bitwarden_config(os.environ, require_accounts=require_accounts)
 
 
 def _parse_runtime_dir(raw: str | None) -> Path | None:
