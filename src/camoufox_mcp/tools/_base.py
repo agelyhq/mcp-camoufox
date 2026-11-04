@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     from fastmcp import FastMCP
 
     from camoufox_mcp.config import ServerConfig
+    from camoufox_mcp.credentials.vault import CredentialVault
     from camoufox_mcp.sessions import Page, Session, SessionInitOptions, SessionManager
     from camoufox_mcp.telemetry import TelemetryLogger
 
@@ -36,6 +37,7 @@ class ToolDeps:
     config: ServerConfig
     sessions: SessionManager
     telemetry: TelemetryLogger
+    credentials: CredentialVault | None = None
 
 
 async def get_session(

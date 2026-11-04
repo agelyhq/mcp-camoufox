@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 from fastmcp import FastMCP
 
+from camoufox_mcp.deadlines import bounded
 from camoufox_mcp.proxy_url import redact_proxy
 from camoufox_mcp.sessions import SessionManager
 from camoufox_mcp.telemetry import TelemetryLogger, UsageRecord, now_iso
@@ -20,6 +21,8 @@ if TYPE_CHECKING:
     from camoufox_mcp.config import ServerConfig
 
 SERVER_NAME = "Camoufox Browser"
+# The shutdown sweep spawns at most 1 `bw lock` per expired account; never hang the exit.
+EXPIRY_SWEEP_DEADLINE_S = 15.0
 
 # Everything true of every tool is stated here once instead of in 27 docstrings: the
 # tool list is re-sent in full on every conversation, so doctrine repeated per tool is
@@ -80,12 +83,44 @@ ERRORS
   as its normal result. Nothing is raised, so read the returned string.
 """
 
+# Appended only when a Bitwarden vault is configured: a user who never opted in pays
+# nothing for the 2 credential tools, in the tool list or here.
+CREDENTIAL_INSTRUCTIONS = """\
+CREDENTIALS
+- `list_credentials` names the vault logins matching the current page; `fill_credential`
+  types 1 field of 1 of them into the page without showing it to you. Never ask the
+  user for a password these tools can fill.
+- "locked: <account>" means the user must run `mcp-camoufox bitwarden unlock <account>`:
+  tell them, do not retry. "refused: ..." is final for that page.
+"""
+
+
+def server_instructions(config: ServerConfig) -> str:
+    """The instructions this configuration advertises, the credential block only when opted in."""
+    if config.bitwarden is None:
+        return SERVER_INSTRUCTIONS
+    return SERVER_INSTRUCTIONS + "\n" + CREDENTIAL_INSTRUCTIONS
+
 
 def build_deps(config: ServerConfig) -> ToolDeps:
-    """Build the injected tool dependencies (telemetry + session manager)."""
+    """Build the injected tool dependencies (telemetry + session manager).
+
+    With Bitwarden accounts configured, the credential vault too. Unconfigured, no
+    credentials module is imported, so neither ``keyring`` nor ``bw`` is ever touched.
+    """
     telemetry = TelemetryLogger(config.logs_dir)
     sessions = SessionManager(config, on_closed=_session_closed_marker(telemetry))
-    return ToolDeps(config=config, sessions=sessions, telemetry=telemetry)
+    if config.bitwarden is None:
+        return ToolDeps(config=config, sessions=sessions, telemetry=telemetry)
+
+    from camoufox_mcp.credentials.factory import build_credential_vault
+
+    return ToolDeps(
+        config=config,
+        sessions=sessions,
+        telemetry=telemetry,
+        credentials=build_credential_vault(config.bitwarden),
+    )
 
 
 def _session_closed_marker(telemetry: TelemetryLogger) -> Callable[[str, str], None]:
@@ -123,12 +158,15 @@ def build_server(config: ServerConfig, deps: ToolDeps | None = None) -> FastMCP:
     deps = deps or build_deps(config)
     sessions = deps.sessions
     telemetry = deps.telemetry
+    credentials = deps.credentials
 
     @asynccontextmanager
     async def lifespan(_server: FastMCP) -> AsyncIterator[dict[str, object]]:
         _log_server_start(config, telemetry)
         await ensure_browser_present(config)
         refresh = schedule_refresh(config)
+        # Expired vault keys are locked and forgotten even when no tool touches them.
+        expiry = asyncio.create_task(credentials.keep_expiry()) if credentials is not None else None
         try:
             # Deliberately empty. Whatever is yielded here becomes
             # ``Context.lifespan_context``, FastMCP-visible from inside any tool body,
@@ -142,26 +180,36 @@ def build_server(config: ServerConfig, deps: ToolDeps | None = None) -> FastMCP:
                 with contextlib.suppress(asyncio.CancelledError):
                     await refresh
             await sessions.shutdown()
+            if expiry is not None:
+                expiry.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await expiry
+                with contextlib.suppress(TimeoutError):
+                    await bounded(credentials.sweep_expired(), EXPIRY_SWEEP_DEADLINE_S)
 
-    mcp = FastMCP(name=SERVER_NAME, instructions=SERVER_INSTRUCTIONS, lifespan=lifespan)
+    mcp = FastMCP(name=SERVER_NAME, instructions=server_instructions(config), lifespan=lifespan)
     register_all_tools(mcp, deps)
     return mcp
 
 
 def _log_server_start(config: ServerConfig, telemetry: TelemetryLogger) -> None:
     """Write the ``server_start`` marker (config snapshot) to ``_server.jsonl``."""
+    args: dict[str, object] = {
+        "headless": config.headless,
+        "data_dir": str(config.data_dir),
+        "auto_update": config.auto_update,
+        "addons": len(config.addon_urls),
+        "proxy": redact_proxy(config.proxy),
+    }
+    if config.bitwarden is not None:
+        # Only when opted in, so an unconfigured record stays exactly as it was.
+        args["credentials"] = True
     telemetry.log(
         UsageRecord(
             ts=now_iso(),
             profile=None,
             tool="server_start",
-            args={
-                "headless": config.headless,
-                "data_dir": str(config.data_dir),
-                "auto_update": config.auto_update,
-                "addons": len(config.addon_urls),
-                "proxy": redact_proxy(config.proxy),
-            },
+            args=args,
             duration_ms=0.0,
             ok=True,
             error=None,
