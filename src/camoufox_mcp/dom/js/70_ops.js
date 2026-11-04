@@ -28,6 +28,18 @@ function evalWithIds(store, a) {
   );
 }
 
+// Which of `a.ids` hold a vault secret, for the one value reader outside this bundle
+// (`reads/value.js`, compiled in the page's scope where the mark is out of reach).
+function vaultFilledIds(store, a) {
+  const ids = a.ids;
+  const out = [];
+  for (let i = 0; i < ids.length; i++) {
+    const el = pick(store, ids[i]);
+    out[out.length] = el ? vaultFilled(el) : false;
+  }
+  return { ok: true, flags: out };
+}
+
 const store = {
   v: 1,
   n: 0,
@@ -47,6 +59,8 @@ const store = {
     extract: guard((a) => extract(a)),
     scrollTo: guard((a) => scrollTo(store, a)),
     prepareFill: guard((a) => prepareFill(store, a)),
+    vaultFilled: guard((a) => vaultFilledIds(store, a)),
+    focusHeld: guard((a) => focusHeld(store, a)),
     selectOptions: guard((a) => selectOptions(store, a)),
     selectOption: guard((a) => selectOption(store, a)),
     setFiles: guard((a) => setFiles(store, a)),

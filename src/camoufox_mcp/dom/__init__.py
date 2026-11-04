@@ -18,6 +18,7 @@ from camoufox_mcp.dom.capture import (
     capture_snapshot,
     find_elements,
 )
+from camoufox_mcp.dom.errors import FocusLostError, PageMovedError, stale_uid
 from camoufox_mcp.dom.identity import (
     Hit,
     bind_selector,
@@ -28,7 +29,7 @@ from camoufox_mcp.dom.identity import (
 )
 from camoufox_mcp.dom.markup import MARKUP_MODES, read_markup
 from camoufox_mcp.dom.page_protocol import ActionablePage, EvaluatablePage, RegistryPage
-from camoufox_mcp.dom.reads import NAMED_PROPS, READABLE_PROPS, read_property
+from camoufox_mcp.dom.reads import NAMED_PROPS, READABLE_PROPS, read_property, vault_filled
 from camoufox_mcp.dom.registry import ElementRegistry
 from camoufox_mcp.dom.scripting import evaluate_with_uids
 from camoufox_mcp.dom.upload import MAX_UPLOAD_BYTES, set_files
@@ -44,7 +45,9 @@ __all__ = [
     "ActionablePage",
     "ElementRegistry",
     "EvaluatablePage",
+    "FocusLostError",
     "Hit",
+    "PageMovedError",
     "PollExpiredError",
     "RegistryPage",
     "bind_selector",
@@ -60,4 +63,6 @@ __all__ = [
     "resolve",
     "scroll_uid",
     "set_files",
+    "stale_uid",
+    "vault_filled",
 ]

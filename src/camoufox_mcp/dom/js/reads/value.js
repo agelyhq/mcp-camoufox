@@ -3,7 +3,9 @@
 // the telemetry `result`, which redaction never rewrites. The rule is restated rather
 // than shared because a read script is compiled by the Function constructor and runs in
 // the page's global scope, where the bundle's own declarations are not in scope.
-// The marker is length-preserving, so the field still says how much it holds.
+// The marker is length-preserving, so the field still says how much it holds, and
+// `elided` says it was applied here: the vault-mark pass in reads.py must not elide the
+// marker a second time and report ITS length.
 //
 // Index loop and plain index writes, like every file of the bundle: `els.map` resolves
 // `Array.prototype.map` on the PAGE at call time, so a page that replaces it would both
@@ -23,7 +25,7 @@
       const value = String(el.value);
       const secret = tag === 'input' && el.type === 'password';
       out[out.length] = {
-        tag: tag, ok: true,
+        tag: tag, ok: true, elided: secret,
         value: secret ? '<redacted ' + value.length + ' chars>' : value
       };
     } else if (el.isContentEditable) {

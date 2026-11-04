@@ -10,7 +10,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from camoufox_mcp.dom.errors import raise_for
+from camoufox_mcp.dom.errors import FocusLostError, raise_for
+from camoufox_mcp.dom.guarded_typing import FOCUS_LOST, type_guarded
 from camoufox_mcp.dom.identity import element_call, resolve
 
 if TYPE_CHECKING:
@@ -45,6 +46,8 @@ class _Fill:
     hit: Hit
     value: str
     clear_first: bool
+    vault: bool
+    url_ok: Callable[[str], bool] | None
 
 
 def _elided(value: str) -> str:
@@ -119,6 +122,8 @@ async def fill_field(
     clear_first: bool = True,
     *,
     on_resolved: Callable[[Hit], None] | None = None,
+    vault: bool = False,
+    url_ok: Callable[[str], bool] | None = None,
 ) -> str:
     """Set the value of an editable element by uid, dispatching on what it is.
 
@@ -131,6 +136,10 @@ async def fill_field(
     second page turn for the answer nor waits for success to learn it. Waiting would
     lose exactly the case that matters, a value typed into a field the fill could not
     finish, which is the one that must not reach the log in clear.
+
+    ``vault`` marks a typed field as holding a credential, so no later read renders it,
+    and types it through :func:`type_guarded`: every key is bound to the field, and to a
+    document URL ``url_ok`` accepts.
     """
     # The identity is measured only when someone is waiting for it: it is re-read on
     # every poll iteration, and a fill nobody records has no use for it.
@@ -146,7 +155,16 @@ async def fill_field(
             f"element <{hit.tag}> for uid '{uid}' has unknown kind '{hit.kind}'; "
             f"fill knows {', '.join(sorted(_HANDLERS))}"
         )
-    return await handler(_Fill(page=page, uid=uid, hit=hit, value=value, clear_first=clear_first))
+    request = _Fill(
+        page=page,
+        uid=uid,
+        hit=hit,
+        value=value,
+        clear_first=clear_first,
+        vault=vault,
+        url_ok=url_ok,
+    )
+    return await handler(request)
 
 
 def _filled(tag: str, value: str) -> str:
@@ -156,14 +174,24 @@ def _filled(tag: str, value: str) -> str:
 
 async def _type_into(request: _Fill) -> str:
     page, uid, value = request.page, request.uid, request.value
-    info = await element_call(page, "prepareFill", uid, {"clear": request.clear_first})
+    arg = {"clear": request.clear_first, "vault": request.vault}
+    info = await element_call(page, "prepareFill", uid, arg)
+    if request.vault and isinstance(info, dict) and info.get("err") == "not_focusable":
+        # The page moved focus off the field as it took it: nothing typed, a refusal.
+        raise FocusLostError(FOCUS_LOST)
     raise_for(info, uid, op="prepareFill")
+    # A real selection plus a real Delete: trusted beforeinput/input, where assigning
+    # an empty value would fake both.
+    first_key = None
     if request.clear_first and info.get("had"):
-        # A real selection plus a real Delete: trusted beforeinput/input, where
-        # assigning an empty value would fake both.
-        await page.raw.keyboard.press("Delete")
+        first_key = "Delete"
     elif info.get("needsEnd"):
-        await page.raw.keyboard.press("End")
+        first_key = "End"
+    if request.vault:
+        await type_guarded(page, uid, value, first_key, request.url_ok)
+        return _filled(str(info.get("tag", "?")), value)
+    if first_key is not None:
+        await page.raw.keyboard.press(first_key)
     await page.raw.keyboard.type(value)
     return _filled(str(info.get("tag", "?")), value)
 

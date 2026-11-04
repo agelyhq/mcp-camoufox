@@ -33,6 +33,8 @@ OPS = frozenset(
         "resolve",
         "scrollTo",
         "prepareFill",
+        "vaultFilled",
+        "focusHeld",
         "selectOptions",
         "selectOption",
         "setFiles",

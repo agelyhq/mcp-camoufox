@@ -23,6 +23,14 @@ class ElementInterceptedError(ValueError):
     """A pointer action was blocked by another element covering the target."""
 
 
+class FocusLostError(ValueError):
+    """A guarded fill found its field no longer focused before a key: nothing more is typed."""
+
+
+class PageMovedError(ValueError):
+    """A guarded fill found the document gone, or its URL refused, before a key."""
+
+
 class DeadContextError(RuntimeError):
     """Internal: the page execution context died. Never reaches a tool result.
 

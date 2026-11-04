@@ -21,6 +21,7 @@ import json
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from camoufox_mcp.dom.errors import DeadContextError, stale_uid
 from camoufox_mcp.dom.identity import scroll_uid
 from camoufox_mcp.dom.scripting import evaluate_with_uids
 
@@ -43,6 +44,11 @@ _NAME_TOKEN = "__NAME__"
 # nothing happens.
 _SCROLLED_PROP = "box"
 
+# The read whose answer may hold a typed vault secret, and the store op naming those.
+_VALUE_PROP = "value"
+_VAULT_OP = "vaultFilled"
+_ELIDED_KEY = "elided"
+
 _CACHE: dict[str, str] = {}
 
 
@@ -59,7 +65,42 @@ async def read_property(
     records = await _run(page, prop, script, uids)
     if len(records) != len(uids):
         raise ValueError(f"the page returned no readable record for prop '{prop}'")
+    if prop == _VALUE_PROP:
+        await _elide_vault_filled(page, uids, records)
     return records
+
+
+async def vault_filled(page: RegistryPage, uids: list[str]) -> list[bool]:
+    """Whether each uid's element holds a secret ``fill_credential`` typed, in this document.
+
+    Raises the stale-uid ``ValueError`` when the document is gone: a cross-document
+    navigation discards the store, and the marks with it.
+    """
+    try:
+        answer = await page.elements.call(_VAULT_OP, {"ids": list(uids)})
+    except DeadContextError as exc:
+        raise ValueError(stale_uid(uids[0] if uids else "")) from exc
+    flags = answer.get("flags") if isinstance(answer, dict) else None
+    if not isinstance(flags, list) or len(flags) != len(uids):
+        raise ValueError("the page returned no vault marks")
+    return [flag is True for flag in flags]
+
+
+async def _elide_vault_filled(page: RegistryPage, uids: list[str], records: list[Any]) -> None:
+    """Redact, in place, the value of every element ``fill_credential`` typed into.
+
+    The mark lives in the element store, out of reach of ``value.js``, which runs in the
+    page's scope; it is asked for after the read, so a mark set in between can only
+    concern a value read before the secret was typed. Either way the marker reports the
+    length of the value itself, never of an earlier marker.
+    """
+    for flag, record in zip(await vault_filled(page, uids), records, strict=True):
+        if not isinstance(record, dict):
+            continue
+        # ``value.js`` already elided a password box, with the value's own length.
+        already = record.pop(_ELIDED_KEY, False) is True
+        if flag and not already and isinstance(record.get("value"), str):
+            record["value"] = f"<redacted {len(record['value'])} chars>"
 
 
 async def _run(page: RegistryPage, prop: str, script: str, uids: list[str]) -> list[Any]:

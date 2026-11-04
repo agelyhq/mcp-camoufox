@@ -58,8 +58,24 @@ function pushUnlessName(parts, name, key, value, max) {
 // `el.type` and the other folds it itself, and a contract that holds for one caller only
 // is not a contract. `value` is a DOMString on both paths, so its `length` is read
 // directly instead of through the page's own `String`.
-function elidedValue(type, value) {
-  return lower(type) === 'password' ? 'value=<redacted ' + value.length + ' chars>' : '';
+//
+// A control `fill_credential` typed a vault secret into is elided whatever its type: a
+// one-time code goes into a type=text box, and a "show password" toggle flips a password
+// box to text. Only the mark is kept, keyed by the element in this document's store and
+// never the value, so it dies with the document. `vaultFilled` is its only other reader.
+const VAULT_FILLED = new B.WeakMap();
+
+function markVaultFilled(el) {
+  B.wmSet.call(VAULT_FILLED, el, true);
+}
+
+function vaultFilled(el) {
+  return B.wmGet.call(VAULT_FILLED, el) === true;
+}
+
+function elidedValue(el, type, value) {
+  const secret = lower(type) === 'password' || vaultFilled(el);
+  return secret ? 'value=<redacted ' + value.length + ' chars>' : '';
 }
 
 // What the label reports on behalf of a control the page hides: an operator sees the
@@ -71,7 +87,7 @@ function describeControl(parts, control) {
   if (type === 'checkbox' || type === 'radio') {
     parts[parts.length] = control.checked ? 'checked' : 'unchecked';
   } else if (control.value) {
-    const elided = elidedValue(type, control.value);
+    const elided = elidedValue(control, type, control.value);
     parts[parts.length] = elided || 'value=' + capped(collapse(control.value), ATTR_CAP);
   }
   if (control.disabled) parts[parts.length] = 'disabled';
@@ -105,7 +121,7 @@ function getAttributes(el, name, control) {
     if (type === 'checkbox' || type === 'radio') {
       parts[parts.length] = el.checked ? 'checked' : 'unchecked';
     } else if (el.value) {
-      const elided = elidedValue(type, el.value);
+      const elided = elidedValue(el, type, el.value);
       if (elided) parts[parts.length] = elided;
       else pushUnlessName(parts, name, 'value', el.value, ATTR_CAP);
     }

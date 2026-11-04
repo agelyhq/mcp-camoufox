@@ -30,6 +30,9 @@ function prepareFill(store, a) {
 
   el.focus();
   if (document.activeElement !== el) return { err: 'not_focusable', tag: tag };
+  // Marked before a key is pressed: a fill that fails half-way still leaves a partial
+  // secret in the field, and that must not render either.
+  if (a.vault === true) markVaultFilled(el);
 
   let had = false;
   let needsEnd = false;
@@ -57,6 +60,18 @@ function prepareFill(store, a) {
     }
   }
   return { ok: true, tag: tag, had: had, needsEnd: needsEnd, typed: true };
+}
+
+// Read before every key of a vault fill, in one synchronous turn: whether the field that
+// passed the gate still holds focus, and the document's URL. A page can move focus after
+// prepareFill checked it (a focus handler queueing `decoy.focus()`, an OTP widget
+// advancing to the next box), and every key goes wherever focus is when it lands, so one
+// check before the first key binds nothing. An <iframe> taking focus is the iframe
+// element here, never the field.
+function focusHeld(store, a) {
+  const el = pick(store, a.id);
+  if (!el) return { err: 'unknown' };
+  return { ok: true, held: document.activeElement === el && vaultFilled(el), href: location.href };
 }
 
 function selectOptions(store, a) {
