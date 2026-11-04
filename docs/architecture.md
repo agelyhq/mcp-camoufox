@@ -17,26 +17,39 @@ src/camoufox_mcp/
   telemetry.py         per-profile JSONL logger (+ telemetry_intent.py for evaluate)
   profile_name.py      the filename-safe rule, imported by both consumers of a name
   deadlines.py         bounded(): the one way to await a Playwright call under a clock
-  sessions/            SessionManager, Session, launch kwargs, PageBook, Page, monitors,
+  sessions/            SessionManager, Session, launch kwargs, init_options (the frozen
+                       SessionInitOptions), addons (fetching and unpacking extra
+                       add-ons), page_book (PageBook, the tab list), Page, monitors,
                        the log both monitors are built from, teardown, stdio silencing
-  dom/                 element identity: registry (the handle), identity, capture,
-                       actions (fill), waiting (the poll), scripting, errors, source;
+  dom/                 element identity: page_protocol (the page shapes dom/ accepts),
+                       registry (the handle), identity, capture, markup (the
+                       selector-scoped html/text read), reads (one per element
+                       property), pure_read (the retry rule shared by every read with
+                       no side effect to replay), actions (fill), guarded_typing,
+                       waiting (the poll), scripting, errors, source;
                        upload (the set_files pipeline and its size ceiling) over
                        upload_path (a typed file_path to an absolute path, pure text),
                        upload_read (stat, the placeholder refusal and the bounded read
                        on a daemon thread) and upload_mime (magic bytes before mimetypes)
   dom/js/              numbered bundle concatenated in order: boot, visibility, names,
-                       identity, walk, selector, query, geometry, actions, extract, ops.
+                       identity, walk, selector, query, geometry, actions, extract, ops;
+                       reads/ holds the per-property read scripts (attribute, box,
+                       state, style, text, value) that dom/reads.py runs.
                        Never names this project.
-  tools/               one file per tool, plus the @tool decorator, telemetry record,
-                       error rendering, observation, settled observation, page line,
-                       target resolution with its per-call notes, secret redaction and
-                       text helpers
+  tools/               one file per tool, plus _base (the @tool decorator and ToolDeps),
+                       telemetry record, error rendering, observation, settled
+                       observation, page line, target resolution with its per-call
+                       notes, secret redaction, text helpers, _exact (find's
+                       whole-value narrowing), _find_report (find's empty-result
+                       report) and _tabs (the tab line list_pages and list_sessions
+                       share)
   daemon/              optional shared daemon: proxy, spawn, lifecycle, routes, recovery,
                        the endpoint abstraction with its unix and loopback strategies
                        and the per-request resolving transport, proxy leases (lease
                        table, lease routes, lease client, the proxy's lease and its
-                       heartbeat), suspend detection, socket path, identity, auth
+                       heartbeat), suspend detection, socket path, identity, auth,
+                       credential_gate (hides the credential tools unless the daemon
+                       reports the proxy's own credential digest)
   config_daemon.py     pure parsers for the daemon variables
   config_bitwarden.py  pure parser for the CAMOUFOX_BITWARDEN_* variables: accounts,
                        data root, per-account expiry, allowlist name, keyring backend
