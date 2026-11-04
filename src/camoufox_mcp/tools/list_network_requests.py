@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING
 
 from camoufox_mcp.sessions import format_status
 from camoufox_mcp.tools._base import get_page, get_session, tool
+from camoufox_mcp.tools._net_secrets import withheld_query
 
 if TYPE_CHECKING:
     from fastmcp import FastMCP
@@ -14,10 +15,11 @@ if TYPE_CHECKING:
 _DEFAULT_PAGE_SIZE = 50
 
 
-def _format_entry(entry: NetworkEntry) -> str:
+def _format_entry(entry: NetworkEntry, after_vault_fill: bool) -> str:
+    # A request sent after fill_credential may carry the secret in its query string.
+    url = withheld_query(entry.url) if after_vault_fill else entry.url
     return (
-        f"[{entry.reqid}] {entry.method} {format_status(entry.status)} "
-        f"{entry.resource_type} {entry.url}"
+        f"[{entry.reqid}] {entry.method} {format_status(entry.status)} {entry.resource_type} {url}"
     )
 
 
@@ -54,7 +56,7 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
         if total == 0:
             return "No network requests captured."
 
-        lines = [_format_entry(entry) for entry in entries]
+        lines = [_format_entry(entry, page.network.after_vault_fill(entry)) for entry in entries]
         shown = len(entries)
         first = page_idx * page_size
         header = (

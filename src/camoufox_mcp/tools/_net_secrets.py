@@ -125,3 +125,17 @@ def _is_secret(name: str) -> bool:
     percent-encoded name reads as its own words (``mot%20de%20passe`` holds ``passe``).
     """
     return looks_secret("", (name,))
+
+
+def withheld_query(url: str) -> str:
+    """``url`` with its query string elided, for a request sent after ``fill_credential``.
+
+    A form the browser submits by GET (no ``method``, or a script that never hydrated)
+    encodes every field, the typed secret included, into the request URL, under a name
+    no word list foresees. So after a vault fill the whole query goes, as the whole body
+    does; the path stays, since it is what tells one request from another.
+    """
+    head, sep, query = url.partition("?")
+    if not sep:
+        return url
+    return f"{head}?{redact_value(query)}"

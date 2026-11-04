@@ -95,6 +95,10 @@ class PreservingLog[T]:
         self._next_id += 1
         return entry_id
 
+    def upcoming_id(self) -> int:
+        """The id :meth:`next_id` will hand out next, without consuming it."""
+        return self._next_id
+
     def record(self, entry: T) -> None:
         self._entries.append(entry)
 

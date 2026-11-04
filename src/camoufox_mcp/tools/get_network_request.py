@@ -9,7 +9,9 @@ from camoufox_mcp.tools._net_secrets import (
     header_value,
     redact_header,
     redact_post_data,
+    withheld_query,
 )
+from camoufox_mcp.tools._secrets import redact_value
 from camoufox_mcp.tools._text import truncate_chars
 
 if TYPE_CHECKING:
@@ -20,6 +22,7 @@ if TYPE_CHECKING:
 _DEFAULT_MAX_BODY = 50000
 _HEADER_LIMIT = 40
 _RAISE_MAX_BODY = "Raise max_body_size to see more"
+_AFTER_VAULT_FILL = "(sent after fill_credential typed into this tab)"
 
 
 def _format_headers(headers: dict[str, str]) -> str:
@@ -60,15 +63,19 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
         if entry is None:
             return f"No request found with id {reqid}."
 
+        after_fill = page.network.after_vault_fill(entry)
+        url = withheld_query(entry.url) if after_fill else entry.url
         lines = [
-            f"Request [{entry.reqid}] {entry.method} {entry.url}",
+            f"Request [{entry.reqid}] {entry.method} {url}",
             f"Resource type: {entry.resource_type}",
             f"Status: {format_status(entry.status)}",
             "",
             "Request headers:",
             _format_headers(entry.request_headers),
         ]
-        if entry.post_data:
+        if entry.post_data and after_fill:
+            lines += ["", "POST data:", f"{redact_value(entry.post_data)} {_AFTER_VAULT_FILL}"]
+        elif entry.post_data:
             posted = redact_post_data(
                 entry.post_data, header_value(entry.request_headers, CONTENT_TYPE)
             )

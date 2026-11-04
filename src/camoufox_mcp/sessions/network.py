@@ -84,6 +84,9 @@ class NetworkMonitor:
         # The rotation boundary, and the reason it is the FIRST main-frame document
         # request since the last rotation rather than the last one: see _rotate.
         self._first_document_since_rotation: int | None = None
+        # The first request id issued once a vault credential was typed into this tab,
+        # or None. A mark, never the value: see mark_vault_fill.
+        self._vault_from: int | None = None
 
     def attach(self, page: Page) -> None:
         page.on("request", self._on_request)
@@ -211,6 +214,21 @@ class NetworkMonitor:
             page_idx=page_idx,
             include_preserved=include_preserved,
         )
+
+    def mark_vault_fill(self) -> None:
+        """Note that a vault credential is about to be typed into this tab.
+
+        Every request issued from here on may carry it in its body, under a field name
+        no word list foresees (``pass``, ``code``) or in a body no parser reads
+        (multipart), so its body is withheld whole. Only the earliest mark is kept, and
+        it holds no part of the secret.
+        """
+        if self._vault_from is None:
+            self._vault_from = self._log.upcoming_id()
+
+    def after_vault_fill(self, entry: NetworkEntry) -> bool:
+        """Whether ``entry`` was issued after a vault credential was typed into this tab."""
+        return self._vault_from is not None and entry.reqid >= self._vault_from
 
     def get_entry(self, reqid: int) -> NetworkEntry | None:
         return self._log.find(lambda entry: entry.reqid == reqid)
