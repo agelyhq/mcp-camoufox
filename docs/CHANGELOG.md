@@ -82,6 +82,14 @@ All notable changes to this project are documented here. The format follows
   `tools/_credential_notes.py`, `tools/_credential_fill.py`, `dom/guarded_typing.py`,
   `daemon/credential_gate.py`. Docs: `docs/credentials.md`.
 
+### Fixed
+
+- **`snapshot` dropped every control inside a `display: contents` wrapper.** Such an
+  element has no box, so its 0x0 rect failed the visibility test and the walk pruned its
+  whole subtree: on the OVHcloud sign-in page, whose `<form>` is `display: contents`, the
+  inputs and the Login button were missing while `find` returned them. The walk now passes
+  through a boxless element to its children (an `aria-hidden` one still hides them).
+
 ## [0.4.5] - 2026-10-07
 
 ### Fixed
