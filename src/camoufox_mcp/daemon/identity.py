@@ -40,6 +40,9 @@ class DaemonIdentity:
     version: str
     code_path: str
     data_dir: str
+    # The Bitwarden configuration's digest, empty when credentials are off: the daemon
+    # owns the sessions, so a proxy whose vault config changed must replace it.
+    credentials: str = ""
 
     def matches(self, health: Mapping[str, object]) -> bool:
         """True when a ``/health`` payload reports this exact identity."""
@@ -47,15 +50,19 @@ class DaemonIdentity:
             health.get("version") == self.version
             and health.get("code_path") == self.code_path
             and health.get("data_dir") == self.data_dir
+            and health.get("credentials", "") == self.credentials
         )
 
     def as_health(self) -> dict[str, str]:
         """The identity fields as published on ``/health``."""
-        return {
+        health = {
             "version": self.version,
             "code_path": self.code_path,
             "data_dir": self.data_dir,
         }
+        if self.credentials:
+            health["credentials"] = self.credentials
+        return health
 
 
 @dataclass(frozen=True)
@@ -92,4 +99,5 @@ def local_identity(config: ServerConfig) -> DaemonIdentity:
         version=pkg_version(),
         code_path=code_path(),
         data_dir=str(config.data_dir.resolve()),
+        credentials=config.bitwarden.digest if config.bitwarden else "",
     )

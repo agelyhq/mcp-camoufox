@@ -10,7 +10,8 @@ from fastmcp.server.providers.proxy import (
     StatefulProxyClient,
 )
 
-from camoufox_mcp.bootstrap import SERVER_INSTRUCTIONS, SERVER_NAME
+from camoufox_mcp.bootstrap import SERVER_NAME, server_instructions
+from camoufox_mcp.daemon.credential_gate import CredentialGateMiddleware, credentials_match
 from camoufox_mcp.daemon.endpoint import mcp_url, select_endpoint
 from camoufox_mcp.daemon.endpoint_resolving import mcp_client_factory
 from camoufox_mcp.daemon.lease import LEASE_TTL_FACTOR, DaemonLease
@@ -72,10 +73,12 @@ def build_proxy(config: ServerConfig, endpoint: DaemonEndpoint) -> FastMCP:
     proxy = FastMCPProxy(
         client_factory=client.new_stateful,
         name=SERVER_NAME,
-        instructions=SERVER_INSTRUCTIONS,
+        instructions=server_instructions(config),
         lifespan=lease.lifespan,
     )
     _disable_list_cache(proxy)
+    # The instructions above follow this proxy's config; so must the tool surface.
+    proxy.add_middleware(CredentialGateMiddleware(credentials_match(config, endpoint)))
     _install_recovery(proxy, DaemonRecovery(config, endpoint, lease), client, lease)
     return proxy
 
