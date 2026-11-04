@@ -19,6 +19,7 @@ from camoufox_mcp.dom.capture import (
     find_elements,
 )
 from camoufox_mcp.dom.errors import FocusLostError, PageMovedError, stale_uid
+from camoufox_mcp.dom.guarded_typing import PAGE_MOVED
 from camoufox_mcp.dom.identity import (
     Hit,
     bind_selector,
@@ -41,6 +42,7 @@ __all__ = [
     "MARKUP_MODES",
     "MAX_UPLOAD_BYTES",
     "NAMED_PROPS",
+    "PAGE_MOVED",
     "READABLE_PROPS",
     "ActionablePage",
     "ElementRegistry",

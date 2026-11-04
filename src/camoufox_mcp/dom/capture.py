@@ -9,7 +9,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from camoufox_mcp.dom.errors import DeadContextError, raise_for
+from camoufox_mcp.dom.errors import raise_for
+from camoufox_mcp.dom.pure_read import pure_read
 
 if TYPE_CHECKING:
     from camoufox_mcp.dom.page_protocol import RegistryPage
@@ -35,7 +36,7 @@ async def capture_snapshot(
     structural nodes with no interactive descendant. ``max_nodes <= 0`` disables the
     cap.
     """
-    result = await _read(
+    result = await pure_read(
         page, "capture", {"maxNodes": max_nodes, "interactiveOnly": interactive_only}
     )
     raise_for(result, "snapshot", op="capture")
@@ -76,7 +77,7 @@ async def find_elements(
         "limit": limit,
         "lines": True,
     }
-    result = await _read(page, "locate", arg)
+    result = await pure_read(page, "locate", arg)
     raise_for(result, css or name or text or role or "", op="locate")
 
     lines = [str(line) for line in result.get("lines", [])]
@@ -84,22 +85,3 @@ async def find_elements(
     if not lines:
         return f"{header} no element matches"
     return "\n".join([header, *lines])
-
-
-async def _read(page: RegistryPage, op: str, arg: dict[str, Any]) -> dict[str, Any]:
-    """Run a pure read, rebuilding the store once if the document changed.
-
-    Re-running is correct here and only here: both callers read a fresh document
-    and have no side effect to replay.
-    """
-    try:
-        result = await page.elements.call(op, arg)
-    except DeadContextError:
-        try:
-            result = await page.elements.call(op, arg)
-        except DeadContextError as exc:
-            # The internal type must never reach a tool result.
-            raise ValueError("the page kept changing while it was read; try again") from exc
-    if not isinstance(result, dict):
-        raise ValueError(f"page script returned {type(result).__name__} for '{op}'")
-    return result

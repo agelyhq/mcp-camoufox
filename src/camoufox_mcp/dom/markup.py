@@ -15,7 +15,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from camoufox_mcp.dom.errors import DeadContextError, raise_for
+from camoufox_mcp.dom.errors import raise_for
+from camoufox_mcp.dom.pure_read import pure_read
 
 if TYPE_CHECKING:
     from camoufox_mcp.dom.page_protocol import RegistryPage
@@ -26,7 +27,6 @@ if TYPE_CHECKING:
 MARKUP_MODES = ("html", "text")
 
 _OP = "extract"
-_KEPT_MOVING = "the page kept changing while it was read; try again"
 
 
 async def read_markup(
@@ -42,27 +42,8 @@ async def read_markup(
     a caller the 2 are the same answer, and only one of them is actionable.
     """
     arg: dict[str, Any] = {"selector": selector, "mode": mode, "strip": strip_scripts}
-    result = await _read(page, arg)
+    result = await pure_read(page, _OP, arg)
     raise_for(result, selector or "", op=_OP)
     if not result.get("found"):
         raise ValueError(f"no element matches selector '{selector}'")
     return str(result.get("value", ""))
-
-
-async def _read(page: RegistryPage, arg: dict[str, Any]) -> dict[str, Any]:
-    """Run the read, rebuilding the store once if the document changed under it.
-
-    Re-running is correct for the reason it is correct in ``capture.py``: this read
-    has no side effect to replay. The internal dead-context type must never reach a
-    tool result, so the second failure becomes a message the caller can act on.
-    """
-    try:
-        result = await page.elements.call(_OP, arg)
-    except DeadContextError:
-        try:
-            result = await page.elements.call(_OP, arg)
-        except DeadContextError as exc:
-            raise ValueError(_KEPT_MOVING) from exc
-    if not isinstance(result, dict):
-        raise ValueError(f"page script returned {type(result).__name__} for '{_OP}'")
-    return result
