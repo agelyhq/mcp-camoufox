@@ -48,7 +48,14 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# Opt-in credential filling from a Bitwarden vault (CAMOUFOX_BITWARDEN_ACCOUNTS). Both are
+# imported lazily, so the base install never needs them.
+bitwarden = [
+    "keyring>=25",
+    "publicsuffixlist>=1.0",
+]
 dev = [
+    "mcp-camoufox[bitwarden]",
     "flask>=3.0",
     "pytest>=8.0",
     "pytest-asyncio>=0.24",
