@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}GET sign-in{% endblock %}
+{% block content %}
+<!-- No method attribute: the browser submits by GET, every field in the URL. -->
+<h1>{{ "Signed in" if submitted else "Sign In" }}</h1>
+<form id="get-form" action="/get-login">
+  <label for="password">Password</label>
+  <input type="password" id="password" name="password">
+  <button type="submit" id="go">Go</button>
+</form>
+{% endblock %}

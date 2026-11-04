@@ -54,6 +54,13 @@ _OPTIONAL_ENV_VARS = (
     "CAMOUFOX_VIEWPORT",
     "CAMOUFOX_LOCALE",
     "CAMOUFOX_DAEMON_LEASE_INTERVAL",
+    # Credentials are opt-in: an ambient config must never switch them on in the default
+    # suite, nor point a credential test at a real keyring.
+    "CAMOUFOX_BITWARDEN_ACCOUNTS",
+    "CAMOUFOX_BITWARDEN_DATA_ROOT",
+    "CAMOUFOX_BITWARDEN_EXPIRY_HOURS",
+    "CAMOUFOX_BITWARDEN_ALLOWLIST",
+    "CAMOUFOX_BITWARDEN_KEYRING",
 )
 
 

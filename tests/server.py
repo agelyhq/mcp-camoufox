@@ -7,8 +7,10 @@ import time
 from flask import Flask, jsonify, render_template, request
 
 from tests.helpers import FLASK_PORT
+from tests.server_login import login_pages
 
 app = Flask(__name__)
+app.register_blueprint(login_pages)
 
 
 # ---------------------------------------------------------------------------
@@ -290,10 +292,6 @@ def api_form():
     data = {k: v for k, v in request.form.items()}
     return jsonify({"received": data})
 
-
-# ---------------------------------------------------------------------------
-# Entry point
-# ---------------------------------------------------------------------------
 
 if __name__ == "__main__":
     app.run(host="127.0.0.1", port=FLASK_PORT, debug=True)
