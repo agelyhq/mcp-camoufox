@@ -51,7 +51,9 @@ class LoopbackEndpoint(DaemonEndpoint):
         advert = {"host": "127.0.0.1", "port": port, "token": token}
         publish_advert(paths.endpoint_path(config), json.dumps(advert))
         return Bound(
-            run_kwargs={"sockets": [sock]},
+            # uvicorn serves the pre-bound socket; host and port only feed fastmcp's
+            # startup line, which otherwise names its 127.0.0.1:8000 default.
+            run_kwargs={"sockets": [sock], "host": "127.0.0.1", "port": port},
             middleware=[Middleware(TokenAuthMiddleware, token=token)],
             advert_id=self.advert_id(config),
             _socket=sock,
