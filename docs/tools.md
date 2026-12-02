@@ -27,13 +27,13 @@ to the action's result. That is one round trip instead of two.
 | Tool | Key parameters | What it does |
 |---|---|---|
 | `list_sessions` | none | Lists active profiles with page count, and the URL and title of each tab. |
-| `close_session` | `profile` | Closes the browser. The on-disk profile is kept for next time. |
+| `close_session` | `profile` | Closes the browser. The on-disk profile is kept for next time. A profile left unused for `CAMOUFOX_SESSION_IDLE_TTL` seconds is closed the same way, unless opened with `keep_alive=true`. |
 
 ## 🧭 Navigation
 
 | Tool | Key parameters | What it does |
 |---|---|---|
-| `navigate` | `profile, url, [fingerprint_os, viewport_width, viewport_height, locale, block_images, block_webrtc, block_trackers, headless], observe?, timeout?` | Loads a URL, creating the session on the first call. The bracketed options apply only when the session is created, and are ignored with a note on an already-running profile. |
+| `navigate` | `profile, url, [fingerprint_os, viewport_width, viewport_height, locale, block_images, block_webrtc, block_trackers, headless, keep_alive], observe?, timeout?` | Loads a URL, creating the session on the first call. The bracketed options apply only when the session is created, and are ignored with a note on an already-running profile. |
 | `reload` | `profile` | Reloads the current page. |
 | `go_back` | `profile` | Back in history. |
 | `wait_for` | `profile, condition, selector?, expression?, return_expression?, timeout?, max_chars?` | Waits for `load`, a `selector`, `network_idle`, or a `predicate` (a JS `expression` polled every 50 ms). On expiry the error reports the last value the expression returned. `return_expression` runs once after a successful wait and its value is appended. |

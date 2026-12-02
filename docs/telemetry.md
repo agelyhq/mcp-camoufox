@@ -95,8 +95,9 @@ value. A fill records `ref`, `account`, `domain`, `field` and `result`; a listin
 
 2 lifecycle markers also land in `_server.jsonl`: a `server_start` record with a
 config snapshot (proxy redacted to scheme and host), and a `session_closed` record per
-profile, written both when a session is closed explicitly and when the server exits
-cleanly.
+profile whose `args.reason` says why: `close_session` (closed explicitly), `idle` (closed
+after `CAMOUFOX_SESSION_IDLE_TTL` seconds unused) or `shutdown` (the server exited
+cleanly).
 
 One limit worth knowing before you count on it: a server killed by a signal writes
 nothing. An MCP client normally ends a session by closing the pipe, which is a clean exit

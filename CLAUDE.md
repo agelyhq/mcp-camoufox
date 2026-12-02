@@ -17,8 +17,8 @@ must survive that project's maintainer reading it.
 ## Architecture
 
 `src/camoufox_mcp/`: `server.py` (entrypoint), `bootstrap.py` (composition root, holds
-`SERVER_INSTRUCTIONS`), `config.py` (the only reader of `os.environ`, split into
-`config_daemon.py`/`config_bitwarden.py`), `updater/`, `telemetry.py`, `profile_name.py`,
+`SERVER_INSTRUCTIONS`), `config.py` (sole `os.environ` reader, split into `config_daemon.py`,
+`config_sessions.py`, `config_bitwarden.py`), `updater/`, `telemetry.py`, `profile_name.py`,
 `deadlines.py` (`bounded()`), `sessions/`, `dom/` with its numbered `dom/js/` bundle, `tools/`
 (one file per tool), the opt-in `daemon/` and `credentials/`. Map: `docs/architecture.md`.
 
@@ -43,9 +43,8 @@ differentiators, credits), never grows a reference section, and names no other p
   `PlaywrightError`. Tool bodies are pure happy path returning `str`; no generic
   try/except. An off-contract exception type also leaves a full traceback in the server log
   (without it, a 133-occurrence `UnicodeDecodeError` went unexplained for a month).
-- `screenshot` is the sole image tool; it returns `[note, Image]` when `max_width` scaling
-  applies (the note carries the click_at multiplier). All others return `str`, never a raw
-  Playwright object.
+- `screenshot` is the sole image tool; it returns `[note, Image]` when it owes a note (the
+  `max_width` click_at multiplier, an idle close). All others return `str` only.
 - `from __future__ import annotations` everywhere; files under 300 lines (split, never
   compress); profiles are local-disk only, never synced. Tests drive the public surface: a
   seam a test needs is a public name, never a monkeypatched `_underscored` one.
@@ -138,6 +137,7 @@ differentiators, credits), never grows a reference section, and names no other p
   `StringIO`, and every fresh install died before `initialize`. Guarded by
   `tests/test_no_stream_swaps.py`; sole exemption `sessions/quiet.py` around a launch, safe
   because only a tool call, over a transport already owning fd 1, creates a session.
+- The idle reaper never closes a profile with a call in flight or `keep_alive`; suspend-aware.
 - `humanize` is opt-in and off by default: a missed `hit-renderer` ack wedges a
   process-global dispatch chain with no timeout, measured at 2,004,856 ms in production.
   When set it must reach Camoufox as a **float**: `bool` subclasses `int`, "not a double".
@@ -188,8 +188,8 @@ deadline as guardrail, via `tests/waits.py:poll_until`. Shared test code lives o
 ## Out of scope
 
 CDP/V8-only capabilities (heap snapshots, Chrome tracing, Lighthouse, screencast,
-throttling), client-facing transport (stdio only), cloud profile sync, session TTL, iframe
-and shadow-root uids. Argued in `docs/decisions.md`: point there, do not re-litigate.
+throttling), client-facing transport (stdio only), cloud profile sync, iframe and shadow-root
+uids. Argued in `docs/decisions.md`: point there, do not re-litigate.
 
 ## License
 

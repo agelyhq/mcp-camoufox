@@ -27,6 +27,7 @@ out).
 | `CAMOUFOX_HUMANIZE` | off | Maximum cursor travel time in seconds, for example `1.5`. Read the warning below before enabling. |
 | `CAMOUFOX_BROWSER_VERSION` | the tested build | Pins the browser build, for example `152.0.4-beta.28`. Set it to `latest`, or to an empty value, to follow whatever upstream published last, which is how an install can change Firefox major version without any change on your side. |
 | `CAMOUFOX_BINARY` | Camoufox's own cache | Explicit path to a Camoufox executable. It wins over `CAMOUFOX_BROWSER_VERSION`, so a path that does not exist is refused at startup by name instead of being worked around by a download the launch would ignore. |
+| `CAMOUFOX_SESSION_IDLE_TTL` | `1800` | Seconds a profile may go unused before its browser is closed, to free its memory (about 1 GiB each). The next call relaunches it from the same on-disk profile and its result says the tabs were reset. A profile with a call in flight, or opened with `keep_alive=true`, is never closed, and time the machine spent suspended does not count. `0` turns it off; anything but a whole number of seconds is refused at startup. |
 | `CAMOUFOX_DAEMON` | `false` | `true` routes everything through a shared daemon. See [daemon.md](daemon.md). |
 | `CAMOUFOX_DAEMON_TTL` | `1800` | Daemon idle shutdown, in seconds, counted once no proxy holds a lease, no browser session is open and no request is in flight. Only meaningful with the daemon on. |
 | `CAMOUFOX_DAEMON_LEASE_INTERVAL` | `30` | Seconds between a proxy's lease renewals, above 0 and at most 300. A lease lapses after 3 missed intervals, so a proxy killed without a clean exit stops holding the daemon about 90 s later. Only meaningful with the daemon on. |
@@ -81,16 +82,19 @@ session:
 navigate(profile="au", url="https://example.com",
          fingerprint_os="windows", locale="en-AU",
          viewport_width=1280, viewport_height=720,
-         block_images=true, headless="virtual")
+         block_images=true, headless="virtual", keep_alive=true)
 ```
 
 These apply **only when the session is created**. Calling `navigate` again on a running
 profile ignores them and says so in the result. To change them, `close_session` first.
+An idle close does not reset them: the relaunch it causes reuses them.
 
 That restriction is deliberate: the fingerprint is generated as a coherent whole at
 launch, and changing one part of it afterwards is what makes a browser detectable.
 `fingerprint_os` is validated against `windows`, `linux` and `macos`, and anything else
-is an error.
+is an error. `keep_alive=true` exempts the profile from the idle close
+(`CAMOUFOX_SESSION_IDLE_TTL`), for a browser left open on purpose, such as a long-running
+monitor.
 
 ## 📁 Where files go
 
