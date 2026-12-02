@@ -132,7 +132,7 @@ async def _status(context: _Context, accounts: list[AccountConfig]) -> int:
         session = await keys.session_for(account)
         state = await _bw_status(context.runner, account, session)
         if state == "unauthenticated":
-            context.say(f"{account.name}: {_login_hint(account)}")
+            context.say(f"{account.name}: {login_hint(account)}")
             continue
         stored = context.store.load(account.name) if session is not None else None
         if state != "unlocked" or stored is None:
@@ -149,7 +149,7 @@ async def _unlock(
     context: _Context, account: AccountConfig, getpass_fn: Callable[[str], str]
 ) -> int:
     if await _bw_status(context.runner, account, None) == "unauthenticated":
-        context.say(f"{account.name}: {_login_hint(account)}")
+        context.say(f"{account.name}: {login_hint(account)}")
         return EXIT_FAILED
     # An expired key still in the store is locked and forgotten now, before the prompt:
     # left there, a server sweeping it would `bw lock` this data dir after the new
@@ -223,8 +223,15 @@ async def _bw_status(runner: BwRunner, account: AccountConfig, session: Secret |
     return parse_status(await runner.run(account, ("status",), session))
 
 
-def _login_hint(account: AccountConfig) -> str:
-    return f"not logged in: run BITWARDENCLI_APPDATA_DIR={account.appdata_dir} bw login --sso"
+def login_hint(account: AccountConfig, *, platform: str = sys.platform) -> str:
+    """The login command for this account's data dir, in ``platform``'s shell syntax:
+    PowerShell on Windows, POSIX sh elsewhere."""
+    if platform == "win32":
+        quoted = str(account.appdata_dir).replace("'", "''")
+        command = f"$env:BITWARDENCLI_APPDATA_DIR='{quoted}'; bw login"
+    else:
+        command = f"BITWARDENCLI_APPDATA_DIR={account.appdata_dir} bw login"
+    return f"not logged in: run {command} (add --sso for an SSO organization)"
 
 
 def _in_dir(account: AccountConfig) -> str:
