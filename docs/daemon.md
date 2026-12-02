@@ -96,14 +96,23 @@ or lapsed. So a connected proxy keeps its daemon however long its user is silent
 long-running session keeps it alive indefinitely, and a daemon nobody is connected to still
 goes, TTL seconds after the last proxy left. `/health` reports the live count as `leases`.
 
+**Idle profiles.** The daemon also closes each profile's browser once nobody has used it
+for `CAMOUFOX_SESSION_IDLE_TTL` seconds (default 1800), exactly as the stdio server does:
+the reaper is started by the server lifespan, which the daemon's HTTP app runs once. A
+profile with a call in flight or opened with `keep_alive=true` stays, and the next call on
+a closed one relaunches it. So a profile an agent forgot to close no longer holds the
+daemon forever: once the last one is closed, `active_sessions` is 0 and the watchdog above
+counts its TTL as usual.
+
 **Sleep and resume.** A suspended machine freezes the proxies with the daemon, and on wake
 every lease looks overdue although nobody left. The daemon's watchdog compares the 2 clocks
 on every tick: Linux and macOS stop `CLOCK_MONOTONIC` during a suspend while the wall clock
 runs on, and Windows' monotonic clock keeps counting, so the tick itself is far too long.
 Either signature restarts every lease from now at its own ttl, so each proxy gets 1 full
-lease ttl to renew. The proxy's heartbeat wakes at least every 5 s and renews once either
-clock says an interval has passed, so it renews within 5 s of a wake even where the
-monotonic clock froze.
+lease ttl to renew, and the idle-profile reaper counts every profile as used at the wake.
+The proxy's heartbeat wakes at least every 5 s and renews once either clock says an
+interval has passed, so it renews within 5 s of a wake even where the monotonic clock
+froze.
 
 ## 🚪 How it withdraws its advert
 

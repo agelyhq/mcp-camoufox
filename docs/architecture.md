@@ -20,7 +20,12 @@ src/camoufox_mcp/
   sessions/            SessionManager, Session, launch kwargs, init_options (the frozen
                        SessionInitOptions), addons (fetching and unpacking extra
                        add-ons), page_book (PageBook, the tab list), Page, monitors,
-                       the log both monitors are built from, teardown, stdio silencing
+                       the log both monitors are built from, teardown, stdio silencing,
+                       launch_locks (per-profile, dropped once unused), activity
+                       (per-profile last use and in-flight calls), idle_closes (the
+                       note and creation options an idle close owes the relaunch) and
+                       idle_reaper (the task closing idle profiles, started by the
+                       lifespan in both modes)
   dom/                 element identity: page_protocol (the page shapes dom/ accepts),
                        registry (the handle), identity, capture, markup (the
                        selector-scoped html/text read), reads (one per element
@@ -42,8 +47,8 @@ src/camoufox_mcp/
                        observation, page line, target resolution with its per-call
                        notes, secret redaction, text helpers, _exact (find's
                        whole-value narrowing), _find_report (find's empty-result
-                       report) and _tabs (the tab line list_pages and list_sessions
-                       share)
+                       report), _tabs (the tab line list_pages and list_sessions
+                       share) and _idle_note (the line after an idle close)
   daemon/              optional shared daemon: proxy, spawn (spawn_windows: job
                        breakaway), lifecycle, routes, recovery,
                        the endpoint abstraction with its unix and loopback strategies
@@ -53,6 +58,7 @@ src/camoufox_mcp/
                        credential_gate (hides the credential tools unless the daemon
                        reports the proxy's own credential digest)
   config_daemon.py     pure parsers for the daemon variables
+  config_sessions.py   pure parsers for the per-session variables: idle TTL, viewport
   config_bitwarden.py  pure parser for the CAMOUFOX_BITWARDEN_* variables: accounts,
                        data root, per-account expiry, allowlist name, keyring backend
   credentials/         opt-in Bitwarden filling: secret (the Secret type, repr <secret>),
@@ -83,9 +89,13 @@ which is why it can be tested and reasoned about without a browser.
 
 `SessionManager` is the only owner of live sessions. Nothing launches at startup: the
 first tool call for a profile name takes a `filelock`, launches a persistent Camoufox
-context at `<data_dir>/profiles/<name>/`, and keeps it until `close_session` or process
-exit. Launches are serialised per profile, never process-wide, so one cold multi-second
-start does not hold up the first call of every other client. Closing is bounded at every
+context at `<data_dir>/profiles/<name>/`, and keeps it until `close_session`, process
+exit, or the idle reaper closing it after `CAMOUFOX_SESSION_IDLE_TTL` seconds unused
+(never with a call in flight or `keep_alive`). A browser the reaper closed relaunches on
+the next call with the creation options it had, and that call's result, an error
+included, says the tabs were reset. Launches are serialised per profile, never
+process-wide, so one cold multi-second start does not hold up the first call of every
+other client. Closing is bounded at every
 step: a tab that stops answering Juggler is abandoned rather than allowed to hang the
 shutdown behind it.
 

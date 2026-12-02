@@ -84,5 +84,9 @@ Error: ProfileInUseError: profile 'gcp' is locked by another process
 That is intentional. Two agents in one browser corrupt each other's work in ways that
 are hard to debug. Use a different name, or wait. See [isolation.md](isolation.md).
 
-Sessions never expire on their own. They close when you call `close_session` or when
-the process exits. Nothing evicts a session on a timer.
+A session closes when you call `close_session`, when the process exits, or once nobody has
+used it for `CAMOUFOX_SESSION_IDLE_TTL` seconds (30 minutes by default). An idle close
+keeps the profile directory, so the next call relaunches the browser signed in as before,
+with the same creation options and fresh tabs, and says so. Pass `keep_alive=true` to the
+`navigate` that opens a profile to keep its browser open regardless. See
+[configuration.md](configuration.md).
