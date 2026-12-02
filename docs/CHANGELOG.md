@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-03
+
 ### Added
 
 - **Idle profiles are closed.** A profile unused for `CAMOUFOX_SESSION_IDLE_TTL` seconds
@@ -1139,7 +1141,8 @@ backed by Camoufox, with per-profile session isolation.
 
 - The S3 profile sync stack. Profiles are local-disk only.
 
-[Unreleased]: https://github.com/agelyhq/mcp-camoufox/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/agelyhq/mcp-camoufox/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/agelyhq/mcp-camoufox/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/agelyhq/mcp-camoufox/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/agelyhq/mcp-camoufox/compare/v0.4.5...v0.5.0
 [0.4.5]: https://github.com/agelyhq/mcp-camoufox/compare/v0.4.4...v0.4.5
