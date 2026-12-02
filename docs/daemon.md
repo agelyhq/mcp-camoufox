@@ -63,6 +63,14 @@ This is a real difference in security posture, worth knowing: on POSIX the bound
 a file mode, on Windows it is a token, because directory permissions there are weaker.
 The spawn lock is cross-platform (`filelock`).
 
+**Windows Job Objects**: an MCP client may run its server inside a Job Object that kills
+every member when the client exits. The daemon is spawned with
+`CREATE_BREAKAWAY_FROM_JOB`, so it leaves any job that allows breakaway, which covers
+clients that start the server without such a job or with one that permits leaving. A
+client whose job forbids breakaway, the Python `mcp` library's among them, keeps the
+daemon inside it: the daemon then dies with that client, and the server log carries a
+warning when the daemon starts still inside a job.
+
 The channel carries the MCP endpoint plus 3 control routes, all behind the same guard:
 `/health`, `/shutdown`, and `/lease` (`POST` to grant or renew, `DELETE /lease/{id}` to
 release). A lease id must be 32 lowercase hex digits and a ttl a positive number, clamped
