@@ -6,6 +6,31 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-02
+
+### Fixed
+
+- **Bitwarden credentials work on Windows.** `bw` is spawned with `CREATE_NO_WINDOW`, so
+  a console-less MCP client no longer flashes a console window on every call; a timed-out
+  call kills the whole process tree (an npm `bw.cmd` runs node under `cmd.exe`, which
+  kept the pipe open), through System32's `taskkill`; any `bw` argument outside
+  `[A-Za-z0-9_-]` is refused before spawning, since `cmd.exe` re-parses `bw.cmd`'s
+  arguments; and the `not logged in` hint uses PowerShell syntax and plain `bw login`.
+- **`list_credentials` lists accounts concurrently**, so it costs the slowest account's
+  `bw` calls instead of the sum of all of them.
+- **A click under a native OS dialog is bounded.** A WebAuthn security-key prompt held
+  the driver's click acknowledgement for minutes; `click` and `click_at` now report an
+  unconfirmed click after their budget, and the page line's title read falls back to
+  `(title unavailable: the page did not answer)`.
+- **The daemon leaves the client's Windows Job Object when allowed.** It is spawned with
+  `CREATE_BREAKAWAY_FROM_JOB`, so a client exit no longer kills it and its browsers; a
+  job that forbids breakaway keeps it, and the daemon log warns about it.
+- The loopback daemon's startup line names its real address, not `127.0.0.1:8000`.
+
+### Changed
+
+- The credential test suite runs on Windows, through a `bw.cmd` fake launcher.
+
 ## [0.5.0] - 2026-11-04
 
 ### Added
@@ -1083,7 +1108,8 @@ backed by Camoufox, with per-profile session isolation.
 
 - The S3 profile sync stack. Profiles are local-disk only.
 
-[Unreleased]: https://github.com/agelyhq/mcp-camoufox/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/agelyhq/mcp-camoufox/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/agelyhq/mcp-camoufox/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/agelyhq/mcp-camoufox/compare/v0.4.5...v0.5.0
 [0.4.5]: https://github.com/agelyhq/mcp-camoufox/compare/v0.4.4...v0.4.5
 [0.4.4]: https://github.com/agelyhq/mcp-camoufox/compare/v0.4.3...v0.4.4
