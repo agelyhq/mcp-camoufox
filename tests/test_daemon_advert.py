@@ -20,6 +20,7 @@ from camoufox_mcp.daemon import paths
 from camoufox_mcp.daemon.endpoint_loopback import LoopbackEndpoint
 from camoufox_mcp.daemon.endpoint_unix import UnixSocketEndpoint
 from camoufox_mcp.daemon.socket_path import address_pointer_path
+from tests.daemon_harness import IS_WINDOWS
 from tests.helpers import isolate_camoufox_env
 
 if TYPE_CHECKING:
@@ -27,7 +28,14 @@ if TYPE_CHECKING:
 
     from camoufox_mcp.daemon.endpoint import DaemonEndpoint
 
-_STRATEGIES = ("unix", "loopback")
+# asyncio has no Unix sockets on Windows, which binds the loopback strategy instead.
+_STRATEGIES = (
+    pytest.param(
+        "unix",
+        marks=pytest.mark.skipif(IS_WINDOWS, reason="Windows has no Unix socket endpoint"),
+    ),
+    "loopback",
+)
 
 
 @pytest.fixture
