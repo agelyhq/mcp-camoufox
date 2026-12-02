@@ -21,18 +21,33 @@ for offline domain matching.
 uvx --from 'mcp-camoufox[bitwarden]' mcp-camoufox
 ```
 
-You also need the [Bitwarden CLI](https://bitwarden.com/help/cli/), `bw`, on `PATH`.
+You also need the [Bitwarden CLI](https://bitwarden.com/help/cli/), `bw`, on `PATH`. On
+Windows, `winget install Bitwarden.CLI` installs it; the npm package works too.
 
 ### 2. Log each account in once
 
 Each Bitwarden account gets its own CLI data directory, `<data root>/<account>`, so 2
 accounts never share a session. The data root defaults to `~/.config/bitwarden-cli`.
-First point `bw` at that account's server, then log in:
+First point `bw` at that account's server (the line below is the EU cloud; skip it for
+the default US cloud), then log in:
 
 ```bash
 export BITWARDENCLI_APPDATA_DIR=~/.config/bitwarden-cli/agely
 bw config server https://vault.bitwarden.eu
-bw login --sso
+bw login
+```
+
+`bw login` asks for the email, the master password and, when the account has one, the
+two-step code. Use `bw login --sso` instead only for an account that signs in through an
+SSO organization.
+
+On Windows, `~` is your user profile, so the data root defaults to
+`C:\Users\<you>\.config\bitwarden-cli`. In PowerShell:
+
+```powershell
+$env:BITWARDENCLI_APPDATA_DIR = "$env:USERPROFILE\.config\bitwarden-cli\agely"
+bw config server https://vault.bitwarden.eu
+bw login
 ```
 
 Repeat with `~/.config/bitwarden-cli/perso` for the next account, and so on. The server
@@ -105,8 +120,11 @@ What they print, one line per account (times are local):
 ```
 agely: unlocked until 2026-11-04 09:12 (bw data dir /home/you/.config/bitwarden-cli/agely)
 perso: locked (bw data dir /home/you/.config/bitwarden-cli/perso)
-sso: not logged in: run BITWARDENCLI_APPDATA_DIR=/home/you/.config/bitwarden-cli/sso bw login --sso
+sso: not logged in: run BITWARDENCLI_APPDATA_DIR=/home/you/.config/bitwarden-cli/sso bw login (add --sso for an SSO organization)
 ```
+
+On Windows the login hint uses PowerShell syntax:
+`$env:BITWARDENCLI_APPDATA_DIR='C:\Users\you\.config\bitwarden-cli\sso'; bw login`.
 
 `unlock` prints the same `unlocked until` line. A wrong master password prints
 `Error: BitwardenUnavailableError: bw unlock: invalid master password`, stores nothing, and
