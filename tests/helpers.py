@@ -54,6 +54,9 @@ _OPTIONAL_ENV_VARS = (
     "CAMOUFOX_VIEWPORT",
     "CAMOUFOX_LOCALE",
     "CAMOUFOX_DAEMON_LEASE_INTERVAL",
+    # The idle close is a per-test choice: an ambient short TTL would close browsers
+    # mid-test in modules that never asked for it.
+    "CAMOUFOX_SESSION_IDLE_TTL",
     # Credentials are opt-in: an ambient config must never switch them on in the default
     # suite, nor point a credential test at a real keyring.
     "CAMOUFOX_BITWARDEN_ACCOUNTS",
