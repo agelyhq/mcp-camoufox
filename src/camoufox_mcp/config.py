@@ -8,6 +8,7 @@ from platformdirs import user_data_dir
 
 from camoufox_mcp.config_bitwarden import BitwardenConfig, load_bitwarden_config
 from camoufox_mcp.config_daemon import parse_daemon_ttl, parse_lease_interval
+from camoufox_mcp.config_sessions import parse_session_idle_ttl, parse_viewport
 from camoufox_mcp.proxy_url import parse_proxy
 from camoufox_mcp.session_defaults import SessionDefaults
 
@@ -103,6 +104,7 @@ class ServerConfig:
     auto_update: bool
     humanize: float | None
     session_defaults: SessionDefaults
+    session_idle_ttl_seconds: int
     daemon_enabled: bool
     daemon_ttl_seconds: int
     daemon_lease_interval_seconds: float
@@ -188,6 +190,7 @@ class ServerConfig:
             auto_update=(os.getenv("CAMOUFOX_AUTO_UPDATE", "true").lower() != "false"),
             humanize=_parse_humanize(os.getenv("CAMOUFOX_HUMANIZE")),
             session_defaults=_parse_session_defaults(),
+            session_idle_ttl_seconds=parse_session_idle_ttl(os.getenv("CAMOUFOX_SESSION_IDLE_TTL")),
             daemon_enabled=(os.getenv("CAMOUFOX_DAEMON", "false").lower() == "true"),
             daemon_ttl_seconds=parse_daemon_ttl(os.getenv("CAMOUFOX_DAEMON_TTL")),
             daemon_lease_interval_seconds=parse_lease_interval(
@@ -271,7 +274,7 @@ def _parse_addons(raw: str | None) -> tuple[str, ...]:
 
 
 def _parse_session_defaults() -> SessionDefaults:
-    width, height = _parse_viewport(os.getenv("CAMOUFOX_VIEWPORT"))
+    width, height = parse_viewport(os.getenv("CAMOUFOX_VIEWPORT"))
     raw_os = os.getenv("CAMOUFOX_FINGERPRINT_OS")
     # Empty means unset, as everywhere else: a blank line copied out of .env.example
     # must not be the difference between a server that starts and one that does not.
@@ -282,17 +285,3 @@ def _parse_session_defaults() -> SessionDefaults:
         viewport_height=height,
         locale=os.getenv("CAMOUFOX_LOCALE") or None,
     )
-
-
-def _parse_viewport(raw: str | None) -> tuple[int | None, int | None]:
-    if not raw:
-        return None, None
-    parts = raw.lower().split("x")
-    if len(parts) != 2 or not parts[0].isdigit() or not parts[1].isdigit():
-        raise ValueError(f"Invalid CAMOUFOX_VIEWPORT={raw!r}; expected e.g. '1280x720'")
-    width, height = int(parts[0]), int(parts[1])
-    # A zero dimension parses but cannot launch, and the launcher's own complaint names
-    # neither the value nor the variable: reject it where the variable is still in hand.
-    if width == 0 or height == 0:
-        raise ValueError(f"Invalid CAMOUFOX_VIEWPORT={raw!r}; both dimensions must be > 0")
-    return width, height
