@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from camoufox_mcp.tools._errors import error_detail, format_error, is_unexpected
+from camoufox_mcp.tools._idle_note import with_idle_clause, with_idle_note
 from camoufox_mcp.tools._page_line import note_page, page_context_suffix
 from camoufox_mcp.tools._settled_observation import settled_observation
 from camoufox_mcp.tools._target_notes import call_targets
@@ -47,7 +48,8 @@ async def get_session(
 
     ``opts`` is the resolved creation-time shape of the browser, built by the one
     tool that exposes those parameters; it is ignored when the profile is already
-    active, and ``None`` means the server-wide defaults. May raise
+    active, and ``None`` means ``SessionManager.relaunch_options``: the server-wide
+    defaults, or what the profile had when the idle close took it. May raise
     ``ProfileInUseError``.
     """
     return await deps.sessions.get_or_create(profile, opts)
@@ -114,11 +116,16 @@ async def _timed(
 
     Split from the ``with`` above so the statement that opens the call's scratch wraps a
     single call: the abort branch of the ``finally`` sat 4 blocks deep otherwise.
+
+    The profile counts as in use from here until the ``finally``, stamped on both ends,
+    so the idle close never takes a browser a call is still driving. The first result
+    after an idle close relaunched the profile says so on both paths, an error included.
     """
     start = time.perf_counter()
     bound = _bind(fn, args, kwargs)
     profile = bound.get("profile")
     _seed_page_context(deps, tool_name, profile)
+    deps.sessions.call_started(profile)
     ok = True
     error: str | None = None
     result: Any = None
@@ -127,13 +134,15 @@ async def _timed(
         result = await fn(*args, **kwargs)
         completed = True
         result = await _decorate(deps, tool_name, profile, bound, result)
+        result = with_idle_note(deps.sessions, profile, result)
     except Exception as exc:
         completed = True
         ok = False
         error = error_detail(exc)
-        result = format_error(exc)
+        result = with_idle_clause(deps.sessions, profile, format_error(exc))
         _log_unexpected(tool_name, profile, exc)
     finally:
+        deps.sessions.call_ended(profile)
         if not completed:
             # Only a BaseException (asyncio.CancelledError, KeyboardInterrupt,
             # SystemExit) reaches here: the call was aborted, not a success.
