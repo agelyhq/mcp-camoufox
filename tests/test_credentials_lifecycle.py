@@ -23,7 +23,7 @@ from camoufox_mcp.credentials.sync import SYNC_INTERVAL_S, VaultSync
 from camoufox_mcp.credentials.totp import DEFAULT_PERIOD_S, MIN_REMAINING_S, TotpIssuer
 from camoufox_mcp.credentials.vault import CredentialVault
 from tests import server_login
-from tests.credentials_harness import SKIP_ON_WINDOWS, CredentialWorld
+from tests.credentials_harness import CredentialWorld
 from tests.credentials_listing import parse_listing
 from tests.credentials_vaults import (
     AGELY_SESSION,
@@ -44,7 +44,6 @@ if TYPE_CHECKING:
 
     from camoufox_mcp.config_bitwarden import BitwardenConfig
 
-pytestmark = SKIP_ON_WINDOWS
 
 HOUR = 3600.0
 

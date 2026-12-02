@@ -25,7 +25,6 @@ from fastmcp import Client
 from tests import server_login
 from tests.credentials_harness import (
     MASTER_PASSWORD,
-    SKIP_ON_WINDOWS,
     CredentialWorld,
     login_item,
     uri,
@@ -49,7 +48,6 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
-pytestmark = SKIP_ON_WINDOWS
 
 LEAKY_PASSWORD = "Leaky-Pw-91xQzT"
 

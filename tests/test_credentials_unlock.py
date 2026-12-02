@@ -22,7 +22,6 @@ from camoufox_mcp.credentials.cli import run_cli
 from tests.credentials_harness import (
     ACCOUNTS_ENV,
     MASTER_PASSWORD,
-    SKIP_ON_WINDOWS,
     CredentialWorld,
     VaultSpec,
 )
@@ -32,7 +31,6 @@ from tests.helpers import isolate_camoufox_env
 if TYPE_CHECKING:
     from pathlib import Path
 
-pytestmark = SKIP_ON_WINDOWS
 
 NOW = 1_800_000_000.0
 
@@ -120,7 +118,8 @@ def test_unauthenticated_account_gets_the_login_hint(world: CredentialWorld) -> 
     code, out, prompts = _run("unlock", "sso")
 
     assert code == 1, out
-    assert "bw login --sso" in out and str(world.appdata("sso")) in out, out
+    assert "bw login (add --sso for an SSO organization)" in out, out
+    assert str(world.appdata("sso")) in out, out
     assert prompts == [], "no password may be asked for a vault that cannot unlock"
     assert world.keyring_entry("sso") is None
     assert world.vault("perso") == vault

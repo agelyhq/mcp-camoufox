@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING
 import pytest
 from fastmcp import Client
 
-from tests.credentials_harness import SKIP_ON_WINDOWS, CredentialWorld, VaultSpec, login_item, uri
+from tests.credentials_harness import CredentialWorld, VaultSpec, login_item, uri
 from tests.credentials_vaults import (
     AGELY_SESSION,
     COLLECTION_AGENTS,
@@ -35,7 +35,6 @@ from tests.waits import poll_tool_or_last, poll_until
 if TYPE_CHECKING:
     from pathlib import Path
 
-pytestmark = SKIP_ON_WINDOWS
 
 HOSTILE_ID = make_id(601)
 HOSTILE_PASSWORD = "zq7-Pw-5kRt9Hx"

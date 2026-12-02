@@ -2,10 +2,10 @@
 
 Its whole world is ``$BITWARDENCLI_APPDATA_DIR``: the vault it serves is
 ``fake_vault.json`` there, and every invocation appends one line to ``calls.jsonl``
-there (argv, appdata dir, whether the session was valid, the calling process), so a
-test can prove which account directory each call carried. It never looks anywhere
-else, and refuses to run at all without that variable: a server that forgot to set it
-would otherwise be one PATH lookup away from a real, unlocked vault.
+there (argv, appdata dir, whether the session was valid, its own pid, the calling
+process), so a test can prove which account directory each call carried. It never looks
+anywhere else, and refuses to run at all without that variable: a server that forgot to
+set it would otherwise be one PATH lookup away from a real, unlocked vault.
 
 Vault document::
 
@@ -36,6 +36,8 @@ import os
 import sys
 import time
 from pathlib import Path
+
+from tests.fake_bw_launcher import spawner_pid
 
 VAULT_FILE = "fake_vault.json"
 CALLS_FILE = "calls.jsonl"
@@ -169,12 +171,12 @@ def _lock(vault: FakeVault) -> int:
 
 
 def _record(appdata: Path, argv: list[str], ok: bool) -> None:
-    # The wrapper execs this interpreter, so the parent is whichever process ran bw.
     record = {
         "argv": argv,
         "appdata": str(appdata),
         "session_ok": ok,
-        "parent_pid": os.getppid(),
+        "parent_pid": spawner_pid(),
+        "pid": os.getpid(),
         "time": time.time(),
     }
     line = json.dumps(record)

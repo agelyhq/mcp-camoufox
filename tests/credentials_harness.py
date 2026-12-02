@@ -13,27 +13,24 @@ from __future__ import annotations
 import json
 import os
 import shutil
-import stat
-import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-import pytest
-
+from tests.fake_bw_launcher import write_fake_bw
 from tests.fake_keyring import FAKE_KEYRING_ENV, read_store, write_store
 from tests.helpers import isolate_camoufox_env, server_for
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    import pytest
     from fastmcp import FastMCP
 
     from camoufox_mcp.config_bitwarden import BitwardenConfig
     from camoufox_mcp.credentials.vault import CredentialVault
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-FAKE_BW_SCRIPT = REPO_ROOT / "tests" / "fake_bw.py"
 KEYRING_BACKEND = "tests.fake_keyring.FileKeyring"
 KEYRING_SERVICE = "mcp-camoufox-bitwarden"
 ACCOUNTS_ENV = "CAMOUFOX_BITWARDEN_ACCOUNTS"
@@ -41,11 +38,6 @@ DATA_ROOT_ENV = "CAMOUFOX_BITWARDEN_DATA_ROOT"
 EXPIRY_ENV = "CAMOUFOX_BITWARDEN_EXPIRY_HOURS"
 ALLOWLIST_ENV = "CAMOUFOX_BITWARDEN_ALLOWLIST"
 KEYRING_ENV = "CAMOUFOX_BITWARDEN_KEYRING"
-
-# The fake is reached through a #!/bin/sh wrapper.
-SKIP_ON_WINDOWS = pytest.mark.skipif(
-    sys.platform == "win32", reason="the fake bw is a POSIX shell wrapper"
-)
 
 ORG_ID = "0a0a0a0a-0000-4000-8000-00000000000a"
 MASTER_PASSWORD = "correct-horse-master-9f3"
@@ -129,11 +121,7 @@ class CredentialWorld:
         self.root = (tmp_path / "bitwarden").resolve()
         self.bin_dir = self.root / "bin"
         self.bin_dir.mkdir(parents=True)
-        self.bw = self.bin_dir / "bw"
-        self.bw.write_text(
-            f'#!/bin/sh\nexec "{sys.executable}" "{FAKE_BW_SCRIPT}" "$@"\n', encoding="utf-8"
-        )
-        self.bw.chmod(self.bw.stat().st_mode | stat.S_IXUSR)
+        self.bw = write_fake_bw(self.bin_dir)
         self.keyring_file = self.root / "keyring.json"
         self.data_root = self.root / "appdata"
         self.allowlist: str | None = None
@@ -255,7 +243,10 @@ class CredentialWorld:
         keyring_file = Path(os.environ.get(FAKE_KEYRING_ENV, ""))
         assert keyring_file.is_relative_to(self.root), "fake keyring file outside the world"
         resolved = shutil.which("bw", path=os.environ.get("PATH"))
-        assert resolved == str(self.bw), f"bw on PATH is {resolved}, not the fake"
+        # Path equality: on Windows ``which`` spells the extension as PATHEXT does (.CMD).
+        assert resolved is not None and Path(resolved) == self.bw, (
+            f"bw on PATH is {resolved}, not the fake"
+        )
         data_root = Path(os.environ.get(DATA_ROOT_ENV, ""))
         assert data_root == self.data_root and data_root.is_relative_to(self.root), data_root
         assert "bitwarden-cli" not in data_root.parts, data_root

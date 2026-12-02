@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 import pytest
 from fastmcp import Client
 
-from tests.credentials_harness import SKIP_ON_WINDOWS, CredentialWorld
+from tests.credentials_harness import CredentialWorld
 from tests.credentials_vaults import (
     AGELY_SESSION,
     CODE_REFUSED,
@@ -29,8 +29,6 @@ from tests.helpers import goto_and_find, open_page, tool_text
 
 if TYPE_CHECKING:
     from pathlib import Path
-
-pytestmark = SKIP_ON_WINDOWS
 
 
 @pytest.fixture

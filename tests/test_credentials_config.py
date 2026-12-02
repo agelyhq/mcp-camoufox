@@ -12,7 +12,7 @@ import json
 import os
 import subprocess
 import sys
-from typing import TYPE_CHECKING
+from pathlib import Path
 
 import pytest
 
@@ -25,15 +25,11 @@ from tests.credentials_harness import (
     EXPIRY_ENV,
     KEYRING_BACKEND,
     KEYRING_ENV,
-    SKIP_ON_WINDOWS,
     CredentialWorld,
     VaultSpec,
 )
 from tests.helpers import isolate_camoufox_env
 from tests.test_tools_registered import EXPECTED_TOOLS
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 HOUR = 3600.0
 
@@ -87,7 +83,7 @@ def test_defaults(world: CredentialWorld, tmp_path: Path) -> None:
     assert config is not None
     root = home / ".config" / "bitwarden-cli"
     assert config.data_root == root
-    assert config.bw_path == str(world.bw)
+    assert config.bw_path is not None and Path(config.bw_path) == world.bw
     assert config.allowlist_name == "Agents"
     assert config.keyring_backend is None
     assert [(a.name, a.appdata_dir, a.expiry_seconds) for a in config.accounts] == [
@@ -193,7 +189,6 @@ def test_bw_env_never_inherits_ambient_bitwarden_variables(
     assert unlocked["BITWARDENCLI_APPDATA_DIR"] == str(world.data_root / "agely")
 
 
-@SKIP_ON_WINDOWS
 def test_unconfigured_server_touches_neither_bw_nor_keyring(
     monkeypatch: pytest.MonkeyPatch, world: CredentialWorld, tmp_path: Path
 ) -> None:

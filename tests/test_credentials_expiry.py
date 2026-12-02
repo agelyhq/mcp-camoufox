@@ -17,7 +17,6 @@ from fastmcp import Client
 
 from tests.credentials_harness import (
     KEYRING_SERVICE,
-    SKIP_ON_WINDOWS,
     CredentialWorld,
 )
 from tests.credentials_listing import (
@@ -30,7 +29,6 @@ from tests.waits import poll_until
 if TYPE_CHECKING:
     from pathlib import Path
 
-pytestmark = SKIP_ON_WINDOWS
 
 HOUR = 3600.0
 

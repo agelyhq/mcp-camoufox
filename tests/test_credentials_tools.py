@@ -16,7 +16,6 @@ import pytest
 from fastmcp import Client
 
 from tests.credentials_harness import (
-    SKIP_ON_WINDOWS,
     CredentialWorld,
 )
 from tests.credentials_listing import (
@@ -36,7 +35,6 @@ from tests.test_tools_registered import EXPECTED_TOOLS
 if TYPE_CHECKING:
     from pathlib import Path
 
-pytestmark = SKIP_ON_WINDOWS
 
 CREDENTIAL_TOOLS = {"list_credentials", "fill_credential"}
 PAYLOAD_BUDGET = 2500
@@ -256,3 +254,28 @@ async def test_a_vault_locked_behind_our_back_reports_locked(
     assert listing.locked == ("agely",), listing
     assert world.keyring_entry("agely") is None
     assert all(not c["session_ok"] for c in world.calls("agely"))
+
+
+async def test_accounts_are_listed_concurrently(
+    world: CredentialWorld, monkeypatch: pytest.MonkeyPatch, data_dir: Path, flask_server: str
+) -> None:
+    """Each bw call pays a node start-up, so accounts must not queue behind each other.
+
+    agely's ``list collections`` is held until perso's first bw call is recorded: a
+    sequential walk would reach perso only after agely had finished.
+    """
+    world.add_account("agely", login_vault(flask_server, AGELY_SESSION))
+    world.add_account("perso", login_vault(flask_server, PERSO_SESSION))
+    world.edit_vault(
+        "agely", hold={"list collections": str(world.appdata("perso") / "calls.jsonl")}
+    )
+    now = time.time()
+    world.store_session("agely", unlocked_at=now)
+    world.store_session("perso", unlocked_at=now)
+    async with Client(world.server(monkeypatch, data_dir)) as client:
+        await open_page(client, f"{flask_server}/login")
+        listing = parse_listing(await _call(client, "list_credentials"))
+    assert set(listing.entries) == {ref("agely", LOGIN_ID), ref("perso", LOGIN_ID)}, listing
+    perso_first = min(call["time"] for call in world.calls("perso"))
+    agely_last = max(call["time"] for call in world.calls("agely"))
+    assert perso_first < agely_last, (world.calls("agely"), world.calls("perso"))

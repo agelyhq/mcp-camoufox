@@ -17,7 +17,7 @@ from fastmcp import Client
 from camoufox_mcp.credentials.secret import Secret
 from camoufox_mcp.credentials.vault import CredentialSummary, Resolved
 from tests import server_login
-from tests.credentials_harness import SKIP_ON_WINDOWS, CredentialWorld, login_item, uri
+from tests.credentials_harness import CredentialWorld, login_item, uri
 from tests.credentials_vaults import (
     AGELY_SESSION,
     CODE_REFUSED,
@@ -44,7 +44,6 @@ from tests.waits import poll_until
 if TYPE_CHECKING:
     from pathlib import Path
 
-pytestmark = SKIP_ON_WINDOWS
 
 NO_TOTP_ID = make_id(401)
 NO_TOTP_PASSWORD = "Pw-NoTotp-4Fs8"

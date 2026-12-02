@@ -18,10 +18,7 @@ from camoufox_mcp.config import ServerConfig
 from camoufox_mcp.daemon.proxy import build_proxy
 from camoufox_mcp.daemon.spawn import ensure_daemon, probe_health
 from tests import server_login
-from tests.credentials_harness import (
-    SKIP_ON_WINDOWS,
-    CredentialWorld,
-)
+from tests.credentials_harness import CredentialWorld
 from tests.credentials_listing import (
     parse_listing,
 )
@@ -40,8 +37,6 @@ from tests.waits import poll_until
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
-
-pytestmark = SKIP_ON_WINDOWS
 
 
 @pytest.fixture

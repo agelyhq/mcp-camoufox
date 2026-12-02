@@ -13,7 +13,6 @@ import pytest
 from fastmcp import Client
 
 from tests.credentials_harness import (
-    SKIP_ON_WINDOWS,
     CredentialWorld,
     VaultSpec,
     collection,
@@ -46,7 +45,6 @@ from tests.helpers import open_page, tool_text
 if TYPE_CHECKING:
     from pathlib import Path
 
-pytestmark = SKIP_ON_WINDOWS
 
 UNKNOWN = "refused: unknown credential"
 NO_MATCH = "refused: page does not match the credential's URIs"
