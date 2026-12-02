@@ -188,15 +188,34 @@ cookies for every site you signed into with it. Syncing that anywhere is a secur
 decision the user should make with their own tools, not something this project does
 by default.
 
-## No session TTL
+## An idle profile's browser is closed
 
-Sessions close when you call `close_session`, or when the process exits. Nothing
-evicts them on a timer. An agent that comes back to a tab twenty minutes later should
-find it where it left it.
+This section used to read "No session TTL": a browser stayed open until `close_session`
+or the process exit, so an agent coming back to a tab found it where it left it. That
+stance is superseded. Agents routinely forget `close_session`, each Camoufox costs about
+1 GiB of RAM, and in daemon mode a forgotten profile lives as long as the daemon, which
+never goes idle while a session is open: a profile untouched for 35 hours has been seen.
 
-The daemon has its own idle TTL, but it only fires at zero active sessions, zero
+So a profile unused for `CAMOUFOX_SESSION_IDLE_TTL` seconds (default 1800, `0` turns it
+off) has its browser closed with reason `idle`, and the next call relaunches it from the
+same on-disk profile, cookies included. Its first result says so in 1 line, because every
+tab and uid from before is gone. The rules that keep this from hurting a live agent:
+
+- A profile with a tool call in flight is never closed, however old its last stamp.
+- Time the machine spent suspended is not idleness: after a detected suspend every
+  profile counts as used at the wake, as the daemon's watchdog does for its leases.
+- `navigate(keep_alive=true)` at launch exempts a profile, for long-running monitoring.
+  A per-profile option, not an environment list of names.
+- The relaunch reuses the creation options the closed browser had, whichever tool causes
+  it: the server chose that restart, so the site must not see the same cookies arrive
+  from a different OS, locale or window, nor WebRTC or trackers unblocked again.
+
+Nothing on disk is ever deleted, and tabs are not persisted across a relaunch.
+
+The daemon's own idle TTL is unchanged: it fires only at zero active sessions, zero
 in-flight requests and zero live proxy leases, so it never kills a live browser to hit a
-timeout, nor leaves a connected proxy without a daemon.
+timeout, nor leaves a connected proxy without a daemon. Closing the last idle profile is
+what lets it count again.
 
 ## Proxy leases and a stateless daemon
 
