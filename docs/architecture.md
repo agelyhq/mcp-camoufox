@@ -25,7 +25,8 @@ src/camoufox_mcp/
                        registry (the handle), identity, capture, markup (the
                        selector-scoped html/text read), reads (one per element
                        property), pure_read (the retry rule shared by every read with
-                       no side effect to replay), actions (fill), guarded_typing,
+                       no side effect to replay), actions (fill), pointer (the
+                       bounded pointer click, unconfirmed past its budget), guarded_typing,
                        waiting (the poll), scripting, errors, source;
                        upload (the set_files pipeline and its size ceiling) over
                        upload_path (a typed file_path to an absolute path, pure text),
@@ -43,7 +44,8 @@ src/camoufox_mcp/
                        whole-value narrowing), _find_report (find's empty-result
                        report) and _tabs (the tab line list_pages and list_sessions
                        share)
-  daemon/              optional shared daemon: proxy, spawn, lifecycle, routes, recovery,
+  daemon/              optional shared daemon: proxy, spawn (spawn_windows: job
+                       breakaway), lifecycle, routes, recovery,
                        the endpoint abstraction with its unix and loopback strategies
                        and the per-request resolving transport, proxy leases (lease
                        table, lease routes, lease client, the proxy's lease and its
