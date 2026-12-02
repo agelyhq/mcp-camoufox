@@ -148,19 +148,29 @@ class CredentialVault:
         summaries: list[CredentialSummary] = []
         locked: list[str] = []
         unavailable: list[str] = []
-        for account in self._config.accounts:
-            try:
-                found = await self._matching_items(account, page_url)
-            except (BitwardenUnavailableError, TimeoutError) as exc:
+        # Accounts are listed concurrently: each owns its data dir and its key lock, and
+        # every bw call pays a node start-up (about 1.3 s on Windows), so a sequential
+        # walk made the listing cost the sum of all accounts instead of the slowest one.
+        accounts = self._config.accounts
+        outcomes = await asyncio.gather(
+            *(self._matching_items(account, page_url) for account in accounts),
+            return_exceptions=True,
+        )
+        for account, found in zip(accounts, outcomes, strict=True):
+            if isinstance(found, BitwardenUnavailableError | TimeoutError):
                 # The message is one of bw_cli's fixed phrases, never bw's own output.
                 logger.warning(
                     "bitwarden account %s unavailable: %s: %s",
                     account.name,
-                    type(exc).__name__,
-                    exc,
+                    type(found).__name__,
+                    found,
                 )
                 unavailable.append(account.name)
                 continue
+            if isinstance(found, BaseException):
+                # Any other failure fails the listing, as it did before, once every
+                # account's bw call has returned: none is left running unattended.
+                raise found
             if found is None:
                 locked.append(account.name)
                 continue
