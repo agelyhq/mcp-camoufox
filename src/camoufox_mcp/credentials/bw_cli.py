@@ -10,6 +10,10 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import ctypes
+import ntpath
+import re
+import sys
 from typing import TYPE_CHECKING
 
 from camoufox_mcp.credentials.errors import BitwardenUnavailableError, CredentialError
@@ -30,6 +34,23 @@ _NOT_FOUND_PHRASE = b"Not found"
 _BAD_PASSWORD_PHRASE = b"Invalid master password"
 _NO_BW = "bw executable not found on PATH; install the Bitwarden CLI"
 _KILL_GRACE_S = 5.0
+# ``subprocess.CREATE_NO_WINDOW``, spelled out so the value exists on every platform.
+CREATE_NO_WINDOW = 0x08000000
+# Every argument is a fixed word, a variable name or a Bitwarden UUID. An npm install
+# makes ``bw`` a ``bw.cmd``, and cmd.exe re-parses its arguments: ``&``, ``|``, ``^``,
+# ``%`` or a quote in one would be interpreted, so anything else is refused unspawned.
+_SAFE_ARG = re.compile(r"[A-Za-z0-9_-]+")
+_TREE_KILL_ARGS = ("/T", "/F", "/PID")
+_MAX_PATH = 260
+
+
+def spawn_flags(platform: str = sys.platform) -> dict[str, int]:
+    """The keyword arguments every ``bw`` spawn on ``platform`` carries.
+
+    A console-less MCP client (no console of its own to share) would otherwise flash a
+    new console window for every bw call on Windows; POSIX spawns stay byte-identical.
+    """
+    return {"creationflags": CREATE_NO_WINDOW} if platform == "win32" else {}
 
 
 class BwLockedError(CredentialError):
@@ -64,6 +85,8 @@ class BwRunner:
         if bw_path is None:
             raise BitwardenUnavailableError(_NO_BW)
         command = args[0] if args else "bw"
+        if not all(_SAFE_ARG.fullmatch(arg) for arg in args):
+            raise BitwardenUnavailableError(f"bw {command}: refused an unsafe argument")
         env = self._config.bw_env(
             account, session.reveal() if session is not None else None, extra_env
         )
@@ -76,6 +99,7 @@ class BwRunner:
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 env=env,
+                **spawn_flags(),
             )
         except OSError as exc:
             raise BitwardenUnavailableError(f"bw could not start: {type(exc).__name__}") from None
@@ -106,8 +130,44 @@ def _classify(command: str, code: int | None, output: bytes) -> CredentialError:
 
 
 async def _kill(process: asyncio.subprocess.Process) -> None:
+    if sys.platform == "win32":
+        await _kill_tree(process.pid)
     with contextlib.suppress(ProcessLookupError):
         process.kill()
     # Bounded: a child stuck in uninterruptible sleep must not trade one hang for another.
     with contextlib.suppress(TimeoutError):
         await asyncio.wait_for(process.wait(), _KILL_GRACE_S)
+
+
+async def _kill_tree(pid: int) -> None:
+    """Kill ``pid`` and every descendant: an npm ``bw.cmd`` runs node under cmd.exe.
+
+    Killing cmd.exe alone leaves node holding the stdout pipe, so ``Process.wait()``,
+    which resolves only once every pipe hits EOF, would sit out the whole grace period
+    while node kept running against the data dir. Best effort: the plain kill follows.
+    """
+    with contextlib.suppress(OSError, TimeoutError):
+        killer = await asyncio.create_subprocess_exec(
+            _taskkill_path(),
+            *_TREE_KILL_ARGS,
+            str(pid),
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.DEVNULL,
+            **spawn_flags(),
+        )
+        await asyncio.wait_for(killer.wait(), _KILL_GRACE_S)
+
+
+def _taskkill_path() -> str:
+    """The absolute path of System32's taskkill.exe, asked of the kernel, not the environment.
+
+    CreateProcess searches a bare name in the parent executable's folder (the venv's
+    ``Scripts``) and in the cwd before System32, so a planted ``taskkill.exe`` there would
+    run on every timeout.
+    """
+    buffer = ctypes.create_unicode_buffer(_MAX_PATH)
+    length = ctypes.windll.kernel32.GetSystemDirectoryW(buffer, _MAX_PATH)
+    if not 0 < length < _MAX_PATH:
+        raise OSError("GetSystemDirectoryW failed")
+    return ntpath.join(buffer.value, "taskkill.exe")
