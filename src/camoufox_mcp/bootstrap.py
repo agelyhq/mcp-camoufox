@@ -2,14 +2,17 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import time
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING
 
 from fastmcp import FastMCP
 
+from camoufox_mcp.daemon.suspend import SuspendDetector
 from camoufox_mcp.deadlines import bounded
 from camoufox_mcp.proxy_url import redact_proxy
 from camoufox_mcp.sessions import SessionManager
+from camoufox_mcp.sessions.idle_reaper import reap_idle_sessions, reaper_interval
 from camoufox_mcp.telemetry import TelemetryLogger, UsageRecord, now_iso
 from camoufox_mcp.tools import register_all_tools
 from camoufox_mcp.tools._base import ToolDeps
@@ -23,6 +26,8 @@ if TYPE_CHECKING:
 SERVER_NAME = "Camoufox Browser"
 # The shutdown sweep spawns at most 1 `bw lock` per expired account; never hang the exit.
 EXPIRY_SWEEP_DEADLINE_S = 15.0
+# A reaper cancelled mid-close still finishes that browser's bounded teardown first.
+REAPER_STOP_DEADLINE_S = 15.0
 
 # Everything true of every tool is stated here once instead of in 27 docstrings: the
 # tool list is re-sent in full on every conversation, so doctrine repeated per tool is
@@ -38,6 +43,9 @@ PROFILES
 - "ProfileInUseError: profile 'p' is locked by another process" means another process
   owns that browser. Pick a different name instead of retrying.
 - `close_session(profile)` when finished. The profile stays on disk for reuse.
+- An idle profile's browser may be closed (CAMOUFOX_SESSION_IDLE_TTL). The next call
+  relaunches it and says so: every tab and uid is reset. `navigate(keep_alive=true)` at
+  launch exempts it.
 
 FINDING ELEMENTS
 - `snapshot` returns a uid tree of what can be clicked or typed into, plus the
@@ -167,6 +175,7 @@ def build_server(config: ServerConfig, deps: ToolDeps | None = None) -> FastMCP:
         refresh = schedule_refresh(config)
         # Expired vault keys are locked and forgotten even when no tool touches them.
         expiry = asyncio.create_task(credentials.keep_expiry()) if credentials is not None else None
+        reaper = start_idle_reaper(config, sessions)
         try:
             # Deliberately empty. Whatever is yielded here becomes
             # ``Context.lifespan_context``, FastMCP-visible from inside any tool body,
@@ -179,6 +188,7 @@ def build_server(config: ServerConfig, deps: ToolDeps | None = None) -> FastMCP:
                 refresh.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await refresh
+            await stop_idle_reaper(reaper)
             await sessions.shutdown()
             if expiry is not None:
                 expiry.cancel()
@@ -190,6 +200,37 @@ def build_server(config: ServerConfig, deps: ToolDeps | None = None) -> FastMCP:
     mcp = FastMCP(name=SERVER_NAME, instructions=server_instructions(config), lifespan=lifespan)
     register_all_tools(mcp, deps)
     return mcp
+
+
+def start_idle_reaper(config: ServerConfig, sessions: SessionManager) -> asyncio.Task[None] | None:
+    """Start the task closing idle profiles; ``None`` when ``CAMOUFOX_SESSION_IDLE_TTL=0``.
+
+    Started from the lifespan, which FastMCP runs once per process in both modes (the
+    stdio server and the daemon's HTTP app), so each ``SessionManager`` gets exactly 1.
+    The suspend detector reads ``time.monotonic``, the manager's default activity clock.
+    """
+    ttl = config.session_idle_ttl_seconds
+    if ttl == 0:
+        return None
+    interval = reaper_interval(ttl)
+    suspend = SuspendDetector(interval, mono=time.monotonic, wall=time.time)
+    return asyncio.create_task(
+        reap_idle_sessions(sessions, ttl, suspend=suspend, interval_s=interval)
+    )
+
+
+async def stop_idle_reaper(reaper: asyncio.Task[None] | None) -> None:
+    """Cancel the reaper and wait for it, under :data:`REAPER_STOP_DEADLINE_S`."""
+    if reaper is None:
+        return
+    reaper.cancel()
+    with contextlib.suppress(TimeoutError):
+        await bounded(_settled(reaper), REAPER_STOP_DEADLINE_S)
+
+
+async def _settled(task: asyncio.Task[None]) -> None:
+    with contextlib.suppress(asyncio.CancelledError):
+        await task
 
 
 def _log_server_start(config: ServerConfig, telemetry: TelemetryLogger) -> None:

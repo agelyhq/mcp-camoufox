@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -14,7 +14,9 @@ class SessionInitOptions:
     Applied only when a session is first created; ignored for an already-active profile.
     ``headless`` is the sole option whose server-wide default lives outside
     :class:`SessionDefaults` (it is the top-level ``config.headless``): ``None`` here
-    means "fall back to that config value", resolved at launch time.
+    means "fall back to that config value", resolved at launch time. ``keep_alive`` has
+    no server-wide default at all: it exempts 1 profile from the idle close, which only
+    the caller that names the profile can know it wants.
     """
 
     fingerprint_os: str | None
@@ -25,6 +27,7 @@ class SessionInitOptions:
     block_webrtc: bool
     block_trackers: bool
     headless: bool | str | None
+    keep_alive: bool
 
     @classmethod
     def resolve(
@@ -39,6 +42,7 @@ class SessionInitOptions:
         block_webrtc: bool | None = None,
         block_trackers: bool | None = None,
         headless: bool | str | None = None,
+        keep_alive: bool = False,
     ) -> SessionInitOptions:
         return cls(
             fingerprint_os=fingerprint_os or defaults.fingerprint_os,
@@ -49,4 +53,9 @@ class SessionInitOptions:
             block_webrtc=defaults.block_webrtc if block_webrtc is None else block_webrtc,
             block_trackers=defaults.block_trackers if block_trackers is None else block_trackers,
             headless=headless,
+            keep_alive=keep_alive,
         )
+
+    def overridden(self, **named: object) -> SessionInitOptions:
+        """These options with every value in ``named`` that is not ``None`` replacing its own."""
+        return replace(self, **{name: value for name, value in named.items() if value is not None})

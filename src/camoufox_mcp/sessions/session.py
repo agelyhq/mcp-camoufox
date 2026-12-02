@@ -39,8 +39,12 @@ class Session:
         playwright: Playwright,
         context: BrowserContext,
         addons_tmpdir: Path | None,
+        init_options: SessionInitOptions,
     ) -> None:
         self.profile = profile
+        # What this browser was launched with, frozen with it. Read by the idle close
+        # (``keep_alive``, and the options a relaunch it causes must reuse).
+        self.init_options = init_options
         self._pw = playwright
         self._context = context
         self._addons_tmpdir = addons_tmpdir
@@ -83,7 +87,13 @@ class Session:
                 cleanup_addons(addons_tmpdir)
             raise
 
-        session = cls(profile=profile, playwright=pw, context=context, addons_tmpdir=addons_tmpdir)
+        session = cls(
+            profile=profile,
+            playwright=pw,
+            context=context,
+            addons_tmpdir=addons_tmpdir,
+            init_options=opts,
+        )
         try:
             await session._open_initial_page()
         except Exception:

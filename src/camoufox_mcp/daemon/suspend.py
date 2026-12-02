@@ -36,6 +36,14 @@ class SuspendDetector:
         self._last_mono = mono()
         self._last_wall = wall()
 
+    def reset(self) -> None:
+        """Measure the next :meth:`tick` from now, forgetting the time since the last one.
+
+        For a caller whose own work between 2 ticks may be long: the idle reaper closing
+        browsers would otherwise read its own slow pass as a frozen process.
+        """
+        self._last_mono, self._last_wall = self._mono(), self._wall()
+
     def tick(self) -> bool:
         """True when the time since the last tick shows a suspend or a frozen process.
 
