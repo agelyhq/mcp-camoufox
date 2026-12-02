@@ -6,6 +6,37 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Idle profiles are closed.** A profile unused for `CAMOUFOX_SESSION_IDLE_TTL` seconds
+  (default 1800; `0` turns it off; blank means unset; anything else is refused at startup)
+  has its browser closed with telemetry reason `idle`, in stdio and daemon mode alike: the
+  reaper task is started by the server lifespan and checks every quarter TTL (between
+  0.5 and 15 s). Activity is stamped per profile on entry and exit of every tool call,
+  with an in-flight count, so a profile with a call in flight is never closed. A detected
+  suspend counts every profile as used at the wake. The close runs under the profile's
+  launch lock, so a call arriving mid-close waits and relaunches instead of being refused
+  as `ProfileInUseError`. The profile directory is never touched; tabs are not persisted.
+  The relaunch reuses the creation options the closed browser had (fingerprint OS,
+  locale, window, headless mode, blocking), whichever tool triggers it; options a
+  `navigate` names override them one by one. The first result on a profile after an idle
+  close says `session closed after <n> min of inactivity; browser relaunched, tabs reset`:
+  on its own line after a success, in parentheses at the end of an error, as a text part
+  of a screenshot; later ones do not, and an explicit `close_session` clears it.
+  `navigate` takes `keep_alive` (default false, applied at first launch only, like the
+  other creation options) to exempt a profile. `SERVER_INSTRUCTIONS` gains 1 bullet about
+  it. The reaper re-anchors its suspend detector after each pass, so a pass slow to close
+  its browsers is not mistaken for a suspend. Per-profile launch locks are now dropped
+  once nobody holds or awaits them, the idle close included. `list_sessions` leaves out a
+  profile the reaper closes while it is being listed instead of failing the whole call.
+
+### Changed
+
+- **Decision superseded: "No session TTL".** `docs/decisions.md` now records why an idle
+  browser is closed (forgotten `close_session`, about 1 GiB per browser, a profile seen
+  idle 35 h in daemon mode). To restore the old behaviour, set
+  `CAMOUFOX_SESSION_IDLE_TTL=0`.
+
 ## [0.5.1] - 2026-12-02
 
 ### Fixed
