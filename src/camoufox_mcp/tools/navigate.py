@@ -3,7 +3,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from camoufox_mcp.config import parse_headless, validate_fingerprint_os
-from camoufox_mcp.sessions import SessionInitOptions
 from camoufox_mcp.tools._base import DEFAULT_TIMEOUT_MS, get_page, get_session, tool
 from camoufox_mcp.tools._observe import ObserveMode, validate_observe
 
@@ -26,6 +25,7 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
         block_webrtc: bool | None = None,
         block_trackers: bool | None = None,
         headless: str | None = None,
+        keep_alive: bool = False,
         observe: ObserveMode = "none",
         timeout: int = DEFAULT_TIMEOUT_MS,
     ) -> str:
@@ -44,22 +44,26 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
                 protection off for this profile, for good.
             headless: "true" (invisible), "false" (a real window, needs a desktop GL
                 stack) or "virtual" (invisible via Xvfb, Linux only).
+            keep_alive: true exempts this profile from the idle close.
             timeout: Navigation timeout in milliseconds.
         """
         validate_observe(observe)
         # Resolved into the frozen options object here, at the only boundary that
         # takes these words from an agent, so a renamed option is a signature error
-        # rather than a keyword nobody reads 3 calls down.
-        opts = SessionInitOptions.resolve(
-            deps.config.session_defaults,
+        # rather than a keyword nobody reads 3 calls down. The base is what the
+        # profile's next launch would start from anyway: the defaults, or what it had
+        # when the idle close took its browser. A falsy value means "not named", as
+        # in SessionInitOptions.resolve.
+        opts = deps.sessions.relaunch_options(profile).overridden(
             fingerprint_os=validate_fingerprint_os(fingerprint_os) if fingerprint_os else None,
-            viewport_width=viewport_width,
-            viewport_height=viewport_height,
-            locale=locale,
+            viewport_width=viewport_width or None,
+            viewport_height=viewport_height or None,
+            locale=locale or None,
             block_images=block_images,
             block_webrtc=block_webrtc,
             block_trackers=block_trackers,
             headless=parse_headless(headless, unset=None),
+            keep_alive=keep_alive or None,
         )
         supplied = _supplied_names(
             fingerprint_os=fingerprint_os,
@@ -70,6 +74,8 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             block_webrtc=block_webrtc,
             block_trackers=block_trackers,
             headless=headless,
+            # False is the default, so only an explicit true can have been ignored.
+            keep_alive=keep_alive or None,
         )
 
         already_active = deps.sessions.get(profile) is not None
