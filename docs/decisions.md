@@ -327,3 +327,49 @@ been the obvious shortcut, and each is closed.
   `tests/payload_baseline.json` was deliberately left as it was: an unconfigured server
   registers neither tool and carries no credentials block in its instructions, so the
   users who never set `CAMOUFOX_BITWARDEN_ACCOUNTS` pay nothing in `tools/list` for it.
+
+## No passkey sign-in
+
+Signing a profile into a site with a WebAuthn/FIDO2 passkey — including one kept in the
+Bitwarden vault — is out of scope. The block is upstream Mozilla Firefox itself, not Camoufox
+and not the Playwright/Juggler channel, so nothing in this project, no Camoufox fork patch and
+no Camoufox version update recovers it. It is identical on stock Firefox 152.0.4, 158.0.1 and
+160.0b5 and on the Camoufox build (Firefox 152.0.4-beta.28): every one behaves the same,
+wire-proven with the official geckodriver 0.37.1 over the canonical W3C WebDriver WebAuthn
+endpoints, on a clean localhost secure origin, under a real user-activating click.
+
+The automation surface splits cleanly in two, and only half of it works. The WebDriver
+virtual-authenticator storage commands — `AddVirtualAuthenticator`, `AddCredential` and
+`GetCredentials` — register an authenticator and round-trip a credential whose PKCS#8 ES256
+private key is Bitwarden's exact `keyValue`, base64url no-pad, byte-for-byte. The DOM ceremony
+does not: `navigator.credentials.create()` and `.get()` are never routed to that authenticator.
+The ceremony starts and dead-ends in `NotAllowedError` at the full 15-second timeout — the
+authenticator is simply never consulted, not a synchronous rejection — and Firefox's own
+internal softtoken and a real USB-HID key on `/dev/uhid` dead-end the same way. The
+command-layer fix is present (Bug 1957746, milestone 152), which is why the storage commands
+succeed; the separate content/DOM-routing bridge from the page's request to
+`nsIWebAuthnService` is absent across every Firefox from 152 through 160 beta. (The older
+storage/command work is Bug 1846574, milestone 118; BiDi still carries no webauthn module,
+Bug 1854568.)
+
+So the dependency is a future upstream Mozilla fix that wires the virtual authenticator into
+the DOM ceremony path, with no known milestone — track Mozilla, not Camoufox. Marionette does
+run beside Juggler on the Camoufox build with zero `firefox_user_prefs` (the `-marionette`
+argument or the `MOZ_MARIONETTE` env, binding `127.0.0.1:2828` only, not site-detectable), so
+the invariant of no Firefox preference except the tracker prefs gains no exception — but that
+channel cannot carry a ceremony either, because the missing bridge is in Firefox, not in any
+one controller. Playwright 1.61's `browserContext.credentials` rides the same content path and
+would hit the same Firefox wall unless Playwright ships its own content-layer authenticator
+injection, untested here and so not a known fix.
+
+What is not the blocker, so nobody re-tests it: a software FIDO2 authenticator on `/dev/uhid`
+answers CTAP2 and signs valid ES256 assertions, and a passkey round-trips byte-for-byte through
+the Bitwarden CLI — `bw create` then `bw get` preserve `login.fido2Credentials`, the PKCS#8
+P-256 private key included. The vault and the key both work; only the browser cannot be made to
+use them.
+
+This reopens only when a future upstream Firefox bridges the WebDriver virtual authenticator
+into the DOM ceremony. Even then it would be its own decision, not an automatic yes: such a
+virtual authenticator is software with a fixed, all-zero AAGUID and instant, UI-less approval,
+disabling real authenticators, so it is fingerprintable by a hostile relying party and never
+routed through a real USB key, which cuts against the anti-detection thesis.
