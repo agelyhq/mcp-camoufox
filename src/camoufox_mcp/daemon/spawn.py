@@ -4,6 +4,7 @@ import logging
 import subprocess
 import sys
 import time
+from functools import partial
 from typing import TYPE_CHECKING
 
 import httpx
@@ -13,6 +14,7 @@ from camoufox_mcp.daemon import paths
 from camoufox_mcp.daemon.endpoint import IS_WINDOWS
 from camoufox_mcp.daemon.errors import DaemonSpawnError
 from camoufox_mcp.daemon.identity import local_identity
+from camoufox_mcp.daemon.spawn_windows import popen_detached_windows
 
 if TYPE_CHECKING:
     from camoufox_mcp.config import ServerConfig
@@ -153,7 +155,8 @@ def _popen_daemon(config: ServerConfig) -> None:
     # daemon_dir already exists (0o700) via ensure_daemon_dir in spawn_locked.
     log_file = open(paths.log_path(config), "ab")  # noqa: SIM115 (child owns the fd)
     try:
-        subprocess.Popen(
+        popen = partial(
+            subprocess.Popen,
             [sys.executable, "-m", "camoufox_mcp.daemon"],
             stdin=subprocess.DEVNULL,
             stdout=log_file,
@@ -162,19 +165,13 @@ def _popen_daemon(config: ServerConfig) -> None:
             # The daemon re-derives its own ServerConfig from the inherited CAMOUFOX_*
             # vars; config.py hands the copy over so it stays the only environ reader.
             env=config.child_env(),
-            **_detach_kwargs(),
         )
+        if not IS_WINDOWS:
+            popen(start_new_session=True)
+            return
+        popen_detached_windows(popen)
     finally:
         log_file.close()
-
-
-def _detach_kwargs() -> dict:
-    """Popen flags that fully detach the daemon from the spawning process."""
-    if IS_WINDOWS:
-        # DETACHED_PROCESS drops the console; CREATE_NEW_PROCESS_GROUP shields the
-        # daemon from the caller's Ctrl-C/Ctrl-Break so it outlives that process.
-        return {"creationflags": subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP}
-    return {"start_new_session": True}
 
 
 def _wait_healthy(config: ServerConfig, endpoint: DaemonEndpoint, identity: DaemonIdentity) -> None:
