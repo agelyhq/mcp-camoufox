@@ -47,6 +47,12 @@ READ_TIMEOUT = 30.0
 # the registry's lock, and an unbounded await there would wedge every later operation
 # on the tab.
 DISPOSE_TIMEOUT = 5.0
+# How long a pointer click may wait for the browser to acknowledge it. The driver's
+# click resolves only once the content process reports the event handled, and a
+# native OS window the page opened (a security-key prompt above all) can hold that
+# report back for minutes: measured at 119 s and 549 s on one sign-in. A click lands
+# in well under a second, so this only ever expires on such a wedge.
+CLICK_CONFIRM_TIMEOUT = 10.0
 
 
 def render_deadline(deadline: float) -> str:

@@ -30,6 +30,7 @@ from camoufox_mcp.dom.identity import (
 )
 from camoufox_mcp.dom.markup import MARKUP_MODES, read_markup
 from camoufox_mcp.dom.page_protocol import ActionablePage, EvaluatablePage, RegistryPage
+from camoufox_mcp.dom.pointer import click_point, unconfirmed_click_note
 from camoufox_mcp.dom.reads import NAMED_PROPS, READABLE_PROPS, read_property, vault_filled
 from camoufox_mcp.dom.registry import ElementRegistry
 from camoufox_mcp.dom.scripting import evaluate_with_uids
@@ -54,6 +55,7 @@ __all__ = [
     "RegistryPage",
     "bind_selector",
     "capture_snapshot",
+    "click_point",
     "evaluate_with_uids",
     "fill_field",
     "find_elements",
@@ -66,5 +68,6 @@ __all__ = [
     "scroll_uid",
     "set_files",
     "stale_uid",
+    "unconfirmed_click_note",
     "vault_filled",
 ]

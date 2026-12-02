@@ -91,7 +91,7 @@ class FakeMouse:
     def __init__(self) -> None:
         self.clicks: list[tuple[float, float]] = []
 
-    async def click(self, x: float, y: float) -> None:
+    async def click(self, x: float, y: float, click_count: int = 1) -> None:
         self.clicks.append((x, y))
 
 

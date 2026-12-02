@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from camoufox_mcp.dom import resolve
+from camoufox_mcp.dom import click_point, resolve, unconfirmed_click_note
 from camoufox_mcp.tools._base import get_page, get_session, tool
 from camoufox_mcp.tools._observe import ObserveMode, validate_observe
 from camoufox_mcp.tools._target import resolve_target
@@ -26,7 +26,9 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
         """Click an element by snapshot uid or by selector.
 
         The element is scrolled into view, measured, then clicked at its centre.
-        Anything covering it is an error rather than a click on the cover.
+        Anything covering it is an error rather than a click on the cover. A click
+        the browser does not acknowledge in time (a native OS window such as a
+        security-key prompt is open) returns with a note instead of blocking.
 
         Args:
             double_click: Double click instead of a single click.
@@ -39,10 +41,13 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
         # ``ident`` because the record for this call names the element it clicked.
         hit = await resolve(page, target, hit=True, ident=True)
         note_identity(target, hit)
-        await page.raw.mouse.click(hit.x, hit.y, click_count=2 if double_click else 1)
+        count = 2 if double_click else 1
+        confirmed = await click_point(page, hit.x, hit.y, click_count=count)
 
         verb = "Double-clicked" if double_click else "Clicked"
         result = f"{verb} <{hit.tag}> at ({round(hit.x)}, {round(hit.y)})"
         if selector is not None:
             result += f" via {selector}"
+        if not confirmed:
+            result += unconfirmed_click_note()
         return result

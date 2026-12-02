@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 from camoufox_mcp.dom.errors import FocusLostError, raise_for
 from camoufox_mcp.dom.guarded_typing import FOCUS_LOST, type_guarded
 from camoufox_mcp.dom.identity import element_call, resolve
+from camoufox_mcp.dom.pointer import click_point, unconfirmed_click_note
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -236,8 +237,9 @@ async def _set_toggle(request: _Fill) -> str:
     if hit.checked is wanted:
         return f"<{hit.tag}> is already {'checked' if wanted else 'unchecked'}"
     target = await resolve(request.page, uid, hit=True)
-    await request.page.raw.mouse.click(target.x, target.y)
-    return f"{'Checked' if wanted else 'Unchecked'} <{hit.tag}>"
+    confirmed = await click_point(request.page, target.x, target.y)
+    result = f"{'Checked' if wanted else 'Unchecked'} <{hit.tag}>"
+    return result if confirmed else result + unconfirmed_click_note()
 
 
 async def _refuse_file(request: _Fill) -> str:

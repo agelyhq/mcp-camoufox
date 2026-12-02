@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from camoufox_mcp.dom import click_point, unconfirmed_click_note
 from camoufox_mcp.tools._base import get_page, get_session, tool
 from camoufox_mcp.tools._observe import ObserveMode, validate_observe
 
@@ -41,8 +42,15 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
         session = await get_session(deps, profile)
         page = get_page(session)
         count = 2 if double_click else 1
-        for px, py in batch:
-            await page.raw.mouse.click(px, py, click_count=count)
+        for done, (px, py) in enumerate(batch, start=1):
+            if not await click_point(page, px, py, click_count=count):
+                # Clicking on past an unacknowledged click only queues more input
+                # behind whatever is holding it back.
+                return (
+                    _describe(batch[:done], double_click)
+                    + _skipped(len(batch) - done)
+                    + unconfirmed_click_note()
+                )
         return _describe(batch, double_click)
 
 
@@ -63,6 +71,10 @@ def _resolve_points(
     if points:
         return [[float(px), float(py)] for px, py in points]
     return [[float(x), float(y)]]
+
+
+def _skipped(remaining: int) -> str:
+    return f"; {remaining} later point(s) not clicked" if remaining else ""
 
 
 def _describe(batch: list[list[float]], double_click: bool) -> str:

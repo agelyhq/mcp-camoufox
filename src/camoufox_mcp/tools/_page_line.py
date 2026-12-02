@@ -19,6 +19,7 @@ import logging
 import time
 from typing import TYPE_CHECKING, Any
 
+from camoufox_mcp.deadlines import bounded
 from camoufox_mcp.tools._errors import log_swallowed
 
 if TYPE_CHECKING:
@@ -61,6 +62,12 @@ _POLL_INTERVAL_S = 0.01
 EVIDENCE_WINDOW_S = 0.2
 _COMMIT_BUDGET_S = 1.5
 _RETRY_DELAY_S = 0.05
+# The whole title read, retry included. A title read is a page evaluation, which no
+# layer bounds, and a tab whose content process is held by a native OS window (a
+# security-key prompt) leaves it pending for minutes. The URL is client-side and
+# already known, so the line is still worth emitting: with TITLE_UNAVAILABLE.
+TITLE_BUDGET_S = 3.0
+TITLE_UNAVAILABLE = "(title unavailable: the page did not answer)"
 
 # Byte for byte the header the snapshot walk emits (dom/js/30_walk.js). The 2
 # producers live either side of the Python/JS boundary so no constant can be shared;
@@ -81,7 +88,14 @@ def note_page(page: Page, tool: str) -> None:
         page.doc_mark = page.network.last_document_reqid
 
 
-async def page_context_suffix(page: Page, tool: str, result: str, requested: Any = None) -> str:
+async def page_context_suffix(
+    page: Page,
+    tool: str,
+    result: str,
+    requested: Any = None,
+    *,
+    title_budget: float = TITLE_BUDGET_S,
+) -> str:
     """Return ``"\\n[page] <title> | <url>"`` when the tab is not where the agent thinks.
 
     Appended by the ``@tool`` wrapper to the tools in ``PAGE_CONTEXT_TOOLS``: actions
@@ -96,22 +110,23 @@ async def page_context_suffix(page: Page, tool: str, result: str, requested: Any
     Best-effort, like ``observe_suffix``: the action has ALREADY succeeded by the time
     this runs, so it swallows its own exceptions rather than turning a successful
     click into an error string. ``result`` is only read, never rewritten.
+    ``title_budget`` bounds the title read, retry included.
     """
     try:
-        return await _suffix(page, tool, result, requested)
+        return await _suffix(page, tool, result, requested, title_budget)
     except Exception as exc:
         log_swallowed(f"reading the page context for '{tool}'", exc)
         return ""
 
 
-async def _suffix(page: Page, tool: str, result: str, requested: Any) -> str:
+async def _suffix(page: Page, tool: str, result: str, requested: Any, title_budget: float) -> str:
     expected = requested if tool == NAVIGATE else page.shown_url
     if not isinstance(expected, str):
         expected = None
     current = await settled_url(page, tool, expected)
     suffix = ""
     if tool in PAGE_CONTEXT_TOOLS and expected is not None and not same_place(current, expected):
-        line = PAGE_LINE.format(title=await _title(page), url=current)
+        line = PAGE_LINE.format(title=await _title(page, title_budget), url=current)
         if line not in result:
             joiner = "" if not result or result.endswith("\n") else "\n"
             suffix = f"{joiner}{line}"
@@ -154,7 +169,16 @@ async def settled_url(page: Page, tool: str, expected: str | None) -> str:
     return current
 
 
-async def _title(page: Page) -> str:
+async def _title(page: Page, budget: float) -> str:
+    """The document title, or ``TITLE_UNAVAILABLE`` when the page cannot answer in time."""
+    try:
+        return await bounded(_read_title(page), budget)
+    except TimeoutError:
+        logger.debug("page context: title read exceeded %.1fs", budget)
+        return TITLE_UNAVAILABLE
+
+
+async def _read_title(page: Page) -> str:
     """The document title, read once the new document can answer.
 
     The title is only ever needed at the instant a navigation committed, which is
