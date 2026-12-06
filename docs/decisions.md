@@ -210,12 +210,61 @@ tab and uid from before is gone. The rules that keep this from hurting a live ag
   it: the server chose that restart, so the site must not see the same cookies arrive
   from a different OS, locale or window, nor WebRTC or trackers unblocked again.
 
-Nothing on disk is ever deleted, and tabs are not persisted across a relaunch.
+Tabs are not persisted across a relaunch. This section once added "Nothing on disk is
+ever deleted", and #32 listed deleting profile directories as out of scope: both are
+superseded by the next section.
 
 The daemon's own idle TTL is unchanged: it fires only at zero active sessions, zero
 in-flight requests and zero live proxy leases, so it never kills a live browser to hit a
 timeout, nor leaves a connected proxy without a daemon. Closing the last idle profile is
 what lets it count again.
+
+## An unused profile directory is deleted after a retention period
+
+Up to 0.6.0 nothing ever deleted a profile directory. Agents name a fresh profile for
+almost every task, and each Firefox profile grows with its HTTP cache, storage and
+session history: on 1 machine the disk filled up 3 times in November 2026, and on
+2026-12-03 472 stale profiles, about 42 GB, were deleted by hand. Telling users to delete
+directories themselves did not work, so the server does it.
+
+- **The clock starts at the last use, never at creation.** A profile signed into months
+  ago and used yesterday is not old. The last use is stamped by the server at launch, at
+  close and by every sweep while the profile is open, so a process killed mid-use leaves a
+  stamp at most 1 sweep old; it is never inferred from file mtimes, which Firefox touches
+  on its own.
+- **3 levels.** `0` deletes a profile as soon as its browser closes, `N` once it has gone
+  `N` days unused, `-1` never. `CAMOUFOX_PROFILE_RETENTION_DAYS` sets the server default
+  and `navigate(retention_days=...)` overrides it per profile.
+- **The default is 2 days, not "never".** "Never" is the behaviour that filled the disks.
+  2 days keeps a profile across a pause of up to 48 hours (closed on Friday at 18:00, it
+  is gone at the first hourly sweep after Sunday 18:00) and still bounds the pile. The cost is
+  thesis (2): a profile signed into by hand is deleted too unless it is marked `-1`, so
+  every place that teaches the hand sign-in passes `retention_days=-1`.
+- **`retention_days` is profile metadata, not a creation option.** It is stored, and any
+  later `navigate` passing it updates it, including on an open profile: that is how an
+  already signed-in profile is marked `-1` without closing it.
+- **Profiles already on disk get the default too,** counted from the first sweep that sees
+  them, so the earliest deletion after an upgrade is 2 days later, never at the first start.
+  A server older than this one, still running on the same data dir, stamps nothing, but it
+  logs every tool call to `logs/<name>.jsonl`: that log's mtime, written by the server and
+  never by Firefox, counts as a use too.
+- **Every doubt keeps the profile.** Metadata that cannot be read or parsed is never
+  taken for absent (absent earns a stamp following the default, which would overwrite a
+  `-1`): it is left untouched and the profile kept until an explicit `retention_days`
+  replaces it. A use whose stamp failed to write (a full disk) still counts, from memory.
+  A profile that never chose follows the most conservative of the default of the process
+  that last stamped it and the sweeping process's own, so servers sharing a data dir with
+  different defaults never delete what one of them keeps.
+- **Deletion is guarded.** Never a profile open in this process, never one whose lock
+  another process holds; only validated names directly under `profiles/`, never through
+  a symlink; renamed into `profiles/.trash/` (same filesystem, a name no profile can take)
+  under the profile's lock before any byte is removed, so nothing ever launches into a
+  half-deleted directory. A sweep takes a profile's file lock only when it looks due or
+  unstamped, so it never makes another process's launch of a kept profile fail. A failure
+  is logged and retried at the next sweep, never raised into a tool call.
+
+Out of scope: clearing only the HTTP cache of a kept profile, and resetting a stored
+`retention_days` back to "follow the server default".
 
 ## Proxy leases and a stateless daemon
 
