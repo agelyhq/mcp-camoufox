@@ -7,6 +7,8 @@ over stdin and stdout. It is never a network service.
 src/camoufox_mcp/
   server.py            entry point: logging setup and main()
   bootstrap.py         composition root: server name, instructions, dependencies, lifespan
+  background.py        start and stop of the lifespan's tasks over the sessions: the idle
+                       reaper and the profile sweeper
   config.py            the only module that reads os.environ; frozen ServerConfig
   proxy_url.py         both directions of a proxy URL: parsing and redaction, in 1 place
   session_defaults.py  frozen dataclass of per-session creation options
@@ -25,7 +27,14 @@ src/camoufox_mcp/
                        (per-profile last use and in-flight calls), idle_closes (the
                        note and creation options an idle close owes the relaunch) and
                        idle_reaper (the task closing idle profiles, started by the
-                       lifespan in both modes)
+                       lifespan in both modes); retention: profile_lock (the
+                       cross-process lock, 1 spelling), retention_store (each profile's
+                       stored retention and last-use stamp, profile_meta/<name>.json),
+                       profile_trash (rename into profiles/.trash, then bounded
+                       removal), retention_policy (the pure due rule),
+                       profile_retention (the guarded review and deletion),
+                       close_outcome (what a close did to the data on disk) and
+                       profile_sweeper (the hourly task)
   dom/                 element identity: page_protocol (the page shapes dom/ accepts),
                        registry (the handle), identity, capture, markup (the
                        selector-scoped html/text read), reads (one per element
@@ -95,9 +104,22 @@ exit, or the idle reaper closing it after `CAMOUFOX_SESSION_IDLE_TTL` seconds un
 the next call with the creation options it had, and that call's result, an error
 included, says the tabs were reset. Launches are serialised per profile, never
 process-wide, so one cold multi-second start does not hold up the first call of every
-other client. Closing is bounded at every
-step: a tab that stops answering Juggler is abandoned rather than allowed to hang the
-shutdown behind it.
+other client. Closing is bounded at every step: a tab that stops answering Juggler is
+abandoned rather than allowed to hang the shutdown behind it.
+
+Profile directories themselves are deleted by the retention
+(`sessions/profile_retention.py`, the rule in `retention_policy.py`): after every close
+for a retention of `0`, and by the sweeper task at start and hourly for the rest. The
+last use is the latest of the stamp in `<data_dir>/profile_meta/<name>.json` (written at
+launch, close and each sweep of an open profile), the last stamp this process attempted,
+kept in memory so a failed write never ages a profile, and the mtime of the profile's
+telemetry log, which servers older than the retention also write. A sweep reads the
+metadata unlocked and takes the profile's file lock only when it looks due or unstamped,
+then re-reads under it; unreadable metadata keeps the profile untouched. A deletion holds
+the profile's launch lock and its file lock, skips a profile open here or held
+elsewhere, renames the directory into `<data_dir>/profiles/.trash/` (same filesystem as
+the profiles, a name no profile can take) and only then removes it, off the loop and
+bounded; a failure waits for the next sweep.
 
 A profile's creation options are resolved once into the frozen `SessionInitOptions` that
 `build_launch_kwargs` reads, and `block_trackers=false` is the only one of them that reaches

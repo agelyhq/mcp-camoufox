@@ -104,6 +104,16 @@ a closed one relaunches it. So a profile an agent forgot to close no longer hold
 daemon forever: once the last one is closed, `active_sessions` is 0 and the watchdog above
 counts its TTL as usual.
 
+**Profile retention.** Only the daemon deletes profile directories past their retention
+(`CAMOUFOX_PROFILE_RETENTION_DAYS`, `navigate(retention_days=...)`): the sweeper is
+started by the same lifespan, once at start and then hourly, and the proxy, which owns no
+browser, runs none. Any process sharing the data dir skips a profile whose lock another
+holds, so a stdio server and a daemon side by side never delete each other's live
+profiles. The daemon keeps the environment of the proxy that spawned it, so its
+`CAMOUFOX_PROFILE_RETENTION_DAYS` may not be yours; a profile that never chose is held to
+the most conservative of that default and the one of the process that last used it, so a
+`-1` you set is never overridden by a daemon's `2`. See [profiles.md](profiles.md).
+
 **Sleep and resume.** A suspended machine freezes the proxies with the daemon, and on wake
 every lease looks overdue although nobody left. The daemon's watchdog compares the 2 clocks
 on every tick: Linux and macOS stop `CLOCK_MONOTONIC` during a suspend while the wall clock

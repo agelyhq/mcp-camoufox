@@ -28,7 +28,6 @@ Dependencies point inward: `tools/` uses `sessions/` and `dom/`, which use `conf
 Repo root holds only `README.md`, `CLAUDE.md`, `LICENSE` and build/config files; every
 other document lives in `docs/`. `README.md` is the shop window (hook, install,
 differentiators, credits), never grows a reference section, and names no other project.
-`docs/decisions.md` records what we will NOT do, so those debates stay closed.
 
 ## Boundaries
 
@@ -58,6 +57,7 @@ differentiators, credits), never grows a reference section, and names no other p
   resolved in the reading process (the daemon, when on), not server configuration.
 - Session-creation options apply at a profile's first launch only; `navigate` resolves them
   into the frozen `SessionInitOptions` `get_or_create` takes, so no keyword travels untyped.
+  Exception: `retention_days`, stored metadata, updated on an open profile, never "ignored".
 - `click`/`fill`/`upload_file` take `uid` XOR `selector`, resolved through `tools/_target.py`
   so the rule and its wording live in 1 place: a selector is polled until visible, gets a uid,
   and converges. `upload_file` alone binds with `visible=False`: a site's file input is
@@ -67,9 +67,8 @@ differentiators, credits), never grows a reference section, and names no other p
   `%VAR%`/`$VAR`/`~`, refuses a relative path naming the cwd, touching no disk;
   `dom/upload_read.py` renders every `stat`/read failure with strerror, errno and the path,
   reading on a daemon thread under `READ_TIMEOUT`. Windows rules key on the path's flavour
-  (public keyword of `resolve_upload_path`), never `os.name`, so
-  `tests/test_upload_win32.py` runs on Linux. `dom/upload.py` orders steps, owns the size
-  cap, sniffs MIME before `mimetypes`.
+  (public keyword of `resolve_upload_path`), never `os.name`, so `tests/test_upload_win32.py`
+  runs on Linux. `dom/upload.py` orders steps, owns the size cap, sniffs MIME before `mimetypes`.
 - Closed sets of accepted words go through `_errors.validate_choice` before any side effect.
 - `observe` is appended by the `@tool` wrapper, never by a tool body, and capped at 4000 chars
   in both modes; `'screenshot'` is not a mode: it would break the sole-image-tool invariant.
@@ -138,6 +137,7 @@ differentiators, credits), never grows a reference section, and names no other p
   `tests/test_no_stream_swaps.py`; sole exemption `sessions/quiet.py` around a launch, safe
   because only a tool call, over a transport already owning fd 1, creates a session.
 - The idle reaper never closes a profile with a call in flight or `keep_alive`; suspend-aware.
+  Retention deletes a dir only under its launch AND file locks; doubt keeps it; `-1`: never.
 - `humanize` is opt-in and off by default: a missed `hit-renderer` ack wedges a
   process-global dispatch chain with no timeout, measured at 2,004,856 ms in production.
   When set it must reach Camoufox as a **float**: `bool` subclasses `int`, "not a double".
@@ -189,7 +189,7 @@ deadline as guardrail, via `tests/waits.py:poll_until`. Shared test code lives o
 
 CDP/V8-only capabilities (heap snapshots, Chrome tracing, Lighthouse, screencast,
 throttling), client-facing transport (stdio only), cloud profile sync, iframe and shadow-root
-uids. Argued in `docs/decisions.md`: point there, do not re-litigate.
+uids. `docs/decisions.md` records what we will NOT do: point there, do not re-litigate.
 
 ## License
 

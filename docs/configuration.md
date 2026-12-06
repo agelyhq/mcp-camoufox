@@ -28,6 +28,7 @@ out).
 | `CAMOUFOX_BROWSER_VERSION` | the tested build | Pins the browser build, for example `152.0.4-beta.28`. Set it to `latest`, or to an empty value, to follow whatever upstream published last, which is how an install can change Firefox major version without any change on your side. |
 | `CAMOUFOX_BINARY` | Camoufox's own cache | Explicit path to a Camoufox executable. It wins over `CAMOUFOX_BROWSER_VERSION`, so a path that does not exist is refused at startup by name instead of being worked around by a download the launch would ignore. |
 | `CAMOUFOX_SESSION_IDLE_TTL` | `1800` | Seconds a profile may go unused before its browser is closed, to free its memory (about 1 GiB each). The next call relaunches it from the same on-disk profile and its result says the tabs were reset. A profile with a call in flight, or opened with `keep_alive=true`, is never closed, and time the machine spent suspended does not count. `0` turns it off; anything but a whole number of seconds is refused at startup. |
+| `CAMOUFOX_PROFILE_RETENTION_DAYS` | `2` | Days an unused profile directory is kept on disk, counted from its last use: `0` deletes it as soon as its browser closes, `-1` never. A profile overrides it with `navigate(retention_days=...)`, stored and kept across restarts; a profile already on disk counts from the first time the server sees it. Servers sharing 1 data dir may disagree: a profile that never chose is held to the most conservative of the default of the server that last used it and the sweeping server's own, so `-1` in one client's configuration is never overridden by another's `2`. Anything but a whole number from `-1` up is refused at startup. See [profiles.md](profiles.md). |
 | `CAMOUFOX_DAEMON` | `false` | `true` routes everything through a shared daemon. See [daemon.md](daemon.md). |
 | `CAMOUFOX_DAEMON_TTL` | `1800` | Daemon idle shutdown, in seconds, counted once no proxy holds a lease, no browser session is open and no request is in flight. Only meaningful with the daemon on. |
 | `CAMOUFOX_DAEMON_LEASE_INTERVAL` | `30` | Seconds between a proxy's lease renewals, above 0 and at most 300. A lease lapses after 3 missed intervals, so a proxy killed without a clean exit stops holding the daemon about 90 s later. Only meaningful with the daemon on. |
@@ -96,6 +97,11 @@ is an error. `keep_alive=true` exempts the profile from the idle close
 (`CAMOUFOX_SESSION_IDLE_TTL`), for a browser left open on purpose, such as a long-running
 monitor.
 
+`retention_days` is the exception to "first launch only": it is profile metadata, not a
+browser option. Any `navigate` that passes it stores it, on an open profile too, and it
+overrides `CAMOUFOX_PROFILE_RETENTION_DAYS` for that profile from then on. `-1` keeps the
+profile forever, which is what a profile signed into by hand wants.
+
 ## 📁 Where files go
 
 With `CAMOUFOX_DATA_DIR` unset, the base directory is the platform user data directory:
@@ -115,6 +121,10 @@ Inside it:
 
 ```
 profiles/<profile>/       persistent browser context, one per profile name
+profiles/<profile>.lock   the profile's cross-process lock, never deleted
+profiles/.trash/          deleted profile directories awaiting removal, safe to empty
+profile_meta/<profile>.json  the profile's stored retention and last-use stamp; deleting
+                          it resets the profile to the server default
 logs/<profile>.jsonl      telemetry, one line per tool call
 logs/_server.jsonl        server lifecycle records
 logs/server-<stamp>.log   the Python log, 1 new file per start, never rotated
