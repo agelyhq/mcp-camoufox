@@ -41,6 +41,10 @@ logger = logging.getLogger(__name__)
 _COMMIT_CAP_S = 10.0
 _COMMIT_AFTER_ANSWER_S = 5.0
 _POLL_INTERVAL_S = 0.01
+# How often the wait for a commit is repeated before 1 read: once for what the action
+# announced, once more for a document asked for while that one was getting ready. A
+# tab still asking after that is one that will not settle, which the reads name.
+_COMMIT_ROUNDS = 2
 
 # What the caller is told when the tab keeps navigating through both capture
 # attempts, a chain of redirects above all. Silence would be worse: it asked to be
@@ -73,17 +77,14 @@ async def settled_observation(page: Page, tool: str, mode: str | None) -> str:
         return ""
     mark = page.doc_mark
     await _settled_document(page, tool)
-    if mark is not None:
-        await _committed(page, mark)
-        await _document_ready(page)
     for _ in range(2):
-        before = _position(page)
+        before = await _quiet_position(page, mark)
         block = await observe_suffix(page, mode)
         if _position(page) == before:
             return block
         # The tab moved, or asked for a new document, while it was being read: a
         # request first seen here is a navigation that missed the evidence window.
-        await _committed(page, before[1])
+        mark = before[1]
         await _document_ready(page)
     return KEPT_MOVING
 
@@ -91,6 +92,27 @@ async def settled_observation(page: Page, tool: str, mode: str | None) -> str:
 def _position(page: Page) -> tuple[str, int]:
     """Where the tab is, and the newest document it has asked for."""
     return page.url, page.network.last_document_reqid
+
+
+async def _quiet_position(page: Page, mark: int | None) -> tuple[str, int]:
+    """Where the tab is, once every document it asked for after ``mark`` was waited for.
+
+    Every wait hands control back to the event loop, where a document request can be
+    announced. One announced while the previous document was getting ready used to
+    become part of the position a read is compared with, so the tab was read through
+    a navigation that was known and never waited for. The position is therefore taken
+    in the same turn as the look that found nothing new to wait for.
+
+    ``mark`` is ``None`` for a tool that awaits its own navigation: nothing to wait for.
+    """
+    for _ in range(_COMMIT_ROUNDS):
+        position = _position(page)
+        if mark is None or position[1] <= mark:
+            return position
+        await _committed(page, mark)
+        mark = page.network.last_document_reqid
+        await _document_ready(page)
+    return _position(page)
 
 
 async def _committed(page: Page, mark: int) -> None:
