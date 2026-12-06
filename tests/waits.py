@@ -29,7 +29,7 @@ import re
 import time
 from typing import TYPE_CHECKING, TypeVar
 
-from tests.helpers import tool_text
+from tests.helpers import PROFILE, tool_text
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -41,6 +41,16 @@ T = TypeVar("T")
 # Generous on purpose: it bounds a hung tool, it does not encode how fast the runner is.
 DEADLINE_S = 15.0
 INTERVAL_S = 0.25
+# For until_announced: how long an action is repeated until the browser announces its
+# navigation in time, and how long 1 navigation back to the starting page may take. Each
+# repeat costs a real navigation and a real action, so expiry means a product that no
+# longer sees the navigation, not a slow runner: with 3 busy loops per core the browser
+# was measured holding 1 request for 34.6 s, past navigate's own 30 s budget.
+ANNOUNCED_DEADLINE_S = 150.0
+LANDED_DEADLINE_S = 60.0
+# The limit of a test built on until_announced, in place of the suite's 180 s: the
+# repeats, then the navigation and the action the last of them may still be in.
+ANNOUNCED_TIMEOUT_S = 300
 
 # "[3] GET 200 fetch http://127.0.0.1:5610/api/data"
 _ENTRY = re.compile(
@@ -163,6 +173,71 @@ async def wait_predicate(
         )
     )
     assert result == "Condition met: predicate", result
+
+
+async def open_until_landed(client: Client, url: str) -> None:
+    """Navigate the test profile's tab to ``url`` until a navigation lands there.
+
+    For a scenario that starts over from a page: a navigate that ran out of its budget
+    left the click that followed on a page that was not there yet.
+    """
+
+    def landed(text: str) -> bool:
+        first = text.partition("\n")[0]
+        return first.startswith("Navigated to: ") and first.endswith(f"({url})")
+
+    await poll_tool_until(
+        client,
+        "navigate",
+        {"url": url, "profile": PROFILE},
+        landed,
+        describe=f"no navigation landed on {url}",
+        deadline=LANDED_DEADLINE_S,
+    )
+
+
+async def until_announced(
+    client: Client,
+    here: str,
+    there: str,
+    act: Callable[[], Awaitable[str]],
+    shows_it: Callable[[str], Awaitable[bool]],
+) -> str:
+    """Repeat an action navigating from ``here`` to ``there`` until its result shows it.
+
+    Whether the result of an action shows the navigation it started is a race the
+    product bounds and does not promise to win (``docs/decisions.md``, "No wait for a
+    navigation the browser has not announced"). So a test about that result repeats the
+    action until the browser announces the navigation in time, and ``shows_it`` holds
+    every result, the lost ones included, to what is true at any speed: it asserts
+    that, and says whether this result is the one waited for.
+
+    An attempt that lost the race has a navigation in flight. It is given the usual
+    guardrail to land, so the next attempt seldom starts on a tab about to be moved
+    under it, and it is not asserted on: how late a browser announces a request is
+    what no test here may depend on. Starting over replaces it either way.
+
+    A test built on this takes ``pytest.mark.timeout(ANNOUNCED_TIMEOUT_S)``.
+    """
+
+    async def attempt() -> tuple[str, bool]:
+        await open_until_landed(client, here)
+        result = await act()
+        shown = await shows_it(result)
+        if not shown:
+            await poll_tool_or_last(
+                client,
+                "snapshot",
+                {"profile": PROFILE},
+                lambda text: text.partition("\n")[0].endswith(f" | {there}"),
+            )
+        return result, shown
+
+    (result, shown), _ = await poll_until(
+        attempt, lambda outcome: outcome[1], deadline=ANNOUNCED_DEADLINE_S
+    )
+    assert shown, f"no attempt showed the navigation to {there}. The last result:\n{result}"
+    return result
 
 
 def completed_entry(listing: str, url_fragment: str) -> str | None:

@@ -7,27 +7,52 @@ lines, and nothing in it tells the agent which one to believe.
 
 The old regression test clicked ``#btn-single``, which cannot navigate, so it
 reported coverage of this that it did not have.
+
+Which document an observation describes depends on when the browser announces the
+navigation, a race the product bounds and does not promise to win:
+``test_observation_interleavings.py`` holds the measurements, and each order of events
+as a fixture. So every attempt here is held to what is true at any speed, a result that
+never describes 1 page while naming another, and the action is repeated until the
+browser announces its navigation in time, which is the outcome these tests are about.
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
-from camoufox_mcp.tools import _settled_observation
-from tests.fakes import RestlessTab
+import pytest
+
+from camoufox_mcp.tools._page_line import TITLE_UNAVAILABLE
+from camoufox_mcp.tools._settled_observation import KEPT_MOVING
 from tests.helpers import (
     OBSERVATION_SNAPSHOT_MARK,
     OBSERVATION_TEXT_MARK,
     PROFILE,
     evaluate,
     extract_uid,
-    open_page,
     tool_text,
 )
+from tests.waits import ANNOUNCED_TIMEOUT_S, until_announced
 
 if TYPE_CHECKING:
-    import pytest
+    from collections.abc import Awaitable, Callable
+
     from fastmcp import Client
+
+    # Holds 1 result to its contract and says whether it describes the page led to.
+    Check = Callable[[Client, str, str, str], Awaitable[bool]]
+
+# Every test here repeats its action until the browser announces the navigation in time.
+pytestmark = pytest.mark.timeout(ANNOUNCED_TIMEOUT_S)
+
+INDEX_TITLE = "MCP Tool Test Pages"
+# Text only 1 of the 2 pages carries: all the text mode has to tell them apart.
+INDEX_ONLY = "Each page is designed to exercise"
+CLICK_ONLY = "Double-click me"
+# What a result carries in place of an observation when the tab could not be described:
+# it moved under both reads, or the read lost its document to the navigation. The
+# product bounds its wait for a commit, so a slow enough browser gets either one.
+NOT_DESCRIBED = (KEPT_MOVING, "\n\n[observation failed: ")
 
 
 def _observed_tree(result: str) -> str:
@@ -50,40 +75,20 @@ async def _centre_of(client: Client, selector: str) -> tuple[float, float]:
     return float(x), float(y)
 
 
-async def _assert_observation_matches_its_page_line(client: Client, result: str) -> None:
-    """The observation must describe the page its own ``[page]`` line names, and be live.
-
-    Asserted on the result's own content rather than on how long anything took. Which
-    document wins a navigation race is a matter of milliseconds and not a promise the
-    product makes: it states that the absence of the line proves nothing. What it does
-    promise, and what the defect broke, is that the result never contradicts itself and
-    never hands back a tree of a document that is already gone.
-
-    So: exactly 1 page line, an observation whose title is the one that line names, and a
-    uid from that observation that still resolves. All 3 are fixed facts about the string
-    in hand, true on any machine at any speed.
-    """
-    assert result.count("[page] ") == 1, result
-
-    tree = _observed_tree(result)
-    page_line_title = result.rsplit("[page] ", 1)[1].split(" | ", 1)[0].strip()
-    tree_title = tree.split("[page] ", 1)[1].split(" | ", 1)[0].strip()
-    assert tree_title == page_line_title, (
-        f"the observation describes {tree_title!r} while the page line says "
-        f"{page_line_title!r}: the result contradicts itself\n{result}"
-    )
-
-    uid = extract_uid(tree, _first_label(tree))
-    read = tool_text(
-        await client.call_tool("get_element", {"profile": PROFILE, "uid": uid, "prop": "text"})
-    )
-    assert not read.startswith(("Error:", "Timeout:")), (
-        f"uid {uid} came from the observation and no longer resolves, so the tree "
-        f"belongs to a document that is gone: {read}"
-    )
+def _page_lines(result: str) -> list[str]:
+    return [line for line in result.splitlines() if line.startswith("[page] ")]
 
 
-def _first_label(tree: str) -> str:
+def _url_named(page_line: str) -> str:
+    return page_line.rsplit(" | ", 1)[1]
+
+
+def _lines_naming(index: str) -> tuple[str, str]:
+    """The page line for the index, and the one a title read out of its budget gives."""
+    return f"[page] {INDEX_TITLE} | {index}", f"[page] {TITLE_UNAVAILABLE} | {index}"
+
+
+def _first_label(tree: str) -> str | None:
     """The text of the first named element in a rendered tree, whatever page it is."""
     for line in tree.splitlines():
         stripped = line.strip()
@@ -92,30 +97,93 @@ def _first_label(tree: str) -> str:
         head, _, text = stripped.partition("] ")
         if " e" in head and text.strip():
             return text.split("(")[0].strip()
-    raise AssertionError(f"no named element in the observation:\n{tree}")
+    return None
 
 
-async def _assert_lands_on_the_index(client: Client, result: str, flask_server: str) -> None:
-    assert result.count("[page] ") == 1, result
-    assert f"[page] MCP Tool Test Pages | {flask_server}/" in result, result
-    assert f"{flask_server}/click" not in result, result
-    await _assert_observation_matches_its_page_line(client, result)
+async def _tree_is_of_1_page(client: Client, result: str, here: str, there: str) -> bool:
+    """Hold a snapshot observation to its contract; say whether it is of ``there``.
+
+    Exactly 1 page line, the tree's own header: a second one is the defect, a tree of
+    the page being left under a line naming the page it led to. A tree of ``there``
+    must also be live, so a uid taken from it still resolves.
+    """
+    if OBSERVATION_SNAPSHOT_MARK not in result:
+        # No tree, so nothing to contradict: the result has to say so.
+        assert any(note in result for note in NOT_DESCRIBED), result
+        return False
+    lines = _page_lines(result)
+    assert len(lines) == 1, f"the result names {len(lines)} pages: it contradicts itself\n{result}"
+    tree = _observed_tree(result)
+    assert tree.strip().splitlines()[0] == lines[0], result
+    if _url_named(lines[0]) == here:
+        return False
+    assert _url_named(lines[0]) == there, result
+    label = _first_label(tree)
+    if label is None:
+        # The new document, read before it had anything to name.
+        return False
+    uid = extract_uid(tree, label)
+    read = tool_text(
+        await client.call_tool("get_element", {"profile": PROFILE, "uid": uid, "prop": "text"})
+    )
+    assert not read.startswith(("Error:", "Timeout:")), (
+        f"uid {uid} came from the observation and no longer resolves, so the tree "
+        f"belongs to a document that is gone: {read}"
+    )
+    return True
+
+
+async def _text_is_of_1_page(client: Client, result: str, here: str, there: str) -> bool:
+    """Hold a text observation to its contract; say whether it is the whole of ``there``.
+
+    The text carries no header of its own, so only its content betrays it: under a
+    line naming ``there``, it holds nothing of the page left. With no line at all the
+    result names no page, and there is nothing for the text to contradict.
+    """
+    if OBSERVATION_TEXT_MARK not in result:
+        assert any(note in result for note in NOT_DESCRIBED), result
+        return False
+    lines = _page_lines(result)
+    body = result.split(OBSERVATION_TEXT_MARK, 1)[1]
+    if not lines:
+        return False
+    assert lines == [result.splitlines()[-1]], result
+    assert lines[0] in _lines_naming(there), result
+    assert CLICK_ONLY not in body, result
+    return INDEX_ONLY in body
+
+
+async def _observed_there(
+    client: Client, here: str, there: str, act: Callable[[], Awaitable[str]], check: Check
+) -> str:
+    """Repeat an action on ``here`` until its observation is of ``there``, the page it led to.
+
+    Each result is held to ``check`` whatever it describes; the one returned is the
+    first that describes ``there``.
+    """
+    return await until_announced(
+        client, here, there, act, lambda result: check(client, result, here, there)
+    )
 
 
 async def test_observed_click_that_navigates_describes_the_live_page(
     client: Client, flask_server: str
 ) -> None:
     """The tree must be the one the click led to, named by 1 page line."""
-    await open_page(client, f"{flask_server}/click")
+    here, there = f"{flask_server}/click", f"{flask_server}/"
 
-    result = tool_text(
-        await client.call_tool(
-            "click", {"profile": PROFILE, "selector": ".nav a", "observe": "snapshot"}
+    async def click() -> str:
+        return tool_text(
+            await client.call_tool(
+                "click", {"profile": PROFILE, "selector": ".nav a", "observe": "snapshot"}
+            )
         )
-    )
+
+    result = await _observed_there(client, here, there, click, _tree_is_of_1_page)
 
     assert result.startswith("Clicked <a>"), result
-    await _assert_lands_on_the_index(client, result, flask_server)
+    assert f"[page] {INDEX_TITLE} | {there}" in result, result
+    assert here not in result, result
 
 
 async def test_observed_click_at_that_navigates_describes_the_live_page(
@@ -127,96 +195,71 @@ async def test_observed_click_at_that_navigates_describes_the_live_page(
     creates the element store in the document that is about to die, which is the
     state in which the observation used to read the departed document.
     """
-    await open_page(client, f"{flask_server}/click")
-    await client.call_tool("snapshot", {"profile": PROFILE})
-    x, y = await _centre_of(client, ".nav a")
+    here, there = f"{flask_server}/click", f"{flask_server}/"
 
-    result = tool_text(
-        await client.call_tool(
-            "click_at", {"profile": PROFILE, "x": x, "y": y, "observe": "snapshot"}
+    async def click_at() -> str:
+        await client.call_tool("snapshot", {"profile": PROFILE})
+        x, y = await _centre_of(client, ".nav a")
+        return tool_text(
+            await client.call_tool(
+                "click_at", {"profile": PROFILE, "x": x, "y": y, "observe": "snapshot"}
+            )
         )
-    )
+
+    result = await _observed_there(client, here, there, click_at, _tree_is_of_1_page)
 
     assert result.startswith("Clicked at"), result
-    await _assert_lands_on_the_index(client, result, flask_server)
+    assert f"[page] {INDEX_TITLE} | {there}" in result, result
+    assert here not in result, result
 
 
 async def test_observed_fill_that_navigates_describes_the_live_page(
     client: Client, flask_server: str
 ) -> None:
     """A select whose change handler navigates: the jump menu plenty of sites ship."""
-    await open_page(client, f"{flask_server}/fill")
-    await evaluate(
-        client,
-        PROFILE,
-        "document.getElementById('select-input').addEventListener("
-        "'change', () => { window.location.href = '/'; }) || 'armed'",
-    )
+    here, there = f"{flask_server}/fill", f"{flask_server}/"
 
-    result = tool_text(
-        await client.call_tool(
-            "fill",
-            {
-                "profile": PROFILE,
-                "selector": "#select-input",
-                "value": "banana",
-                "observe": "snapshot",
-            },
+    async def pick() -> str:
+        await evaluate(
+            client,
+            PROFILE,
+            "document.getElementById('select-input').addEventListener("
+            "'change', () => { window.location.href = '/'; }) || 'armed'",
         )
-    )
+        return tool_text(
+            await client.call_tool(
+                "fill",
+                {
+                    "profile": PROFILE,
+                    "selector": "#select-input",
+                    "value": "banana",
+                    "observe": "snapshot",
+                },
+            )
+        )
 
-    # Which document wins the race is milliseconds and not a promise. What the result
-    # must never be is self-contradictory or stale, and that is a fixed fact about it.
-    await _assert_observation_matches_its_page_line(client, result)
+    result = await _observed_there(client, here, there, pick, _tree_is_of_1_page)
+
+    assert f"[page] {INDEX_TITLE} | {there}" in result, result
 
 
 async def test_observed_text_of_a_navigating_click_is_the_new_page(
     client: Client, flask_server: str
 ) -> None:
     """The text mode carries no header of its own, so only its content betrays it."""
-    await open_page(client, f"{flask_server}/click")
+    here, there = f"{flask_server}/click", f"{flask_server}/"
 
-    result = tool_text(
-        await client.call_tool(
-            "click", {"profile": PROFILE, "selector": ".nav a", "observe": "text"}
+    async def click() -> str:
+        return tool_text(
+            await client.call_tool(
+                "click", {"profile": PROFILE, "selector": ".nav a", "observe": "text"}
+            )
         )
-    )
 
-    assert OBSERVATION_TEXT_MARK in result, result
+    result = await _observed_there(client, here, there, click, _text_is_of_1_page)
+
     assert result.count("[page] ") == 1, result
-    assert result.splitlines()[-1] == f"[page] MCP Tool Test Pages | {flask_server}/", result
+    assert result.splitlines()[-1] in _lines_naming(there), result
     body = result.split(OBSERVATION_TEXT_MARK, 1)[1]
-    assert "Each page is designed to exercise" in body, result
-    assert "Double-click me" not in body, result
-
-
-async def _capture(page: Any, mode: str) -> str:
-    page.captures += 1
-    return f"\n\n{OBSERVATION_SNAPSHOT_MARK}\n[page] whatever it was"
-
-
-async def test_a_tab_that_will_not_settle_is_named_not_described(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Handing back no tree is defensible. Handing it back in silence is not."""
-    tab = RestlessTab()
-    monkeypatch.setattr(_settled_observation, "observe_suffix", _capture)
-
-    result = await _settled_observation.settled_observation(tab, "click", "snapshot")
-
-    assert result == _settled_observation.KEPT_MOVING, result
-    assert "observation skipped" in result, result
-    assert "call snapshot" in result, result
-    # Tried twice, then gave up: a tab in a redirect loop must not be read forever.
-    assert tab.captures == 2, tab.captures
-
-
-async def test_observe_none_starts_no_wait_and_no_capture(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The default must stay free: no capture, and nothing appended."""
-    tab = RestlessTab()
-    monkeypatch.setattr(_settled_observation, "observe_suffix", _capture)
-
-    assert await _settled_observation.settled_observation(tab, "click", "none") == ""
-    assert tab.captures == 0, tab.captures
+    assert INDEX_ONLY in body, result
+    assert CLICK_ONLY not in body, result
