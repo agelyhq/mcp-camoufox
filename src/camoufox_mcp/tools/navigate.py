@@ -2,7 +2,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from pydantic import StrictInt
+
 from camoufox_mcp.config import parse_headless, validate_fingerprint_os
+from camoufox_mcp.sessions.retention_store import is_retention_days
 from camoufox_mcp.tools._base import DEFAULT_TIMEOUT_MS, get_page, get_session, tool
 from camoufox_mcp.tools._observe import ObserveMode, validate_observe
 
@@ -10,6 +13,11 @@ if TYPE_CHECKING:
     from fastmcp import FastMCP
 
     from camoufox_mcp.tools._base import ToolDeps
+
+# Strict, so a JSON `true` or `"2"` is refused before the body runs instead of silently
+# becoming a number of days. Bound at module level because FastMCP resolves the
+# signature's annotations from here to build the schema: plain `integer`, nullable.
+RetentionDays = StrictInt | None
 
 
 def register(mcp: FastMCP, deps: ToolDeps) -> None:
@@ -26,6 +34,7 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
         block_trackers: bool | None = None,
         headless: str | None = None,
         keep_alive: bool = False,
+        retention_days: RetentionDays = None,
         observe: ObserveMode = "none",
         timeout: int = DEFAULT_TIMEOUT_MS,
     ) -> str:
@@ -45,9 +54,12 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             headless: "true" (invisible), "false" (a real window, needs a desktop GL
                 stack) or "virtual" (invisible via Xvfb, Linux only).
             keep_alive: true exempts this profile from the idle close.
+            retention_days: Days this profile is kept on disk once unused: 0 deletes it
+                at close, -1 never. Stored, and applied even to an active profile.
             timeout: Navigation timeout in milliseconds.
         """
         validate_observe(observe)
+        _validate_retention_days(retention_days)
         # Resolved into the frozen options object here, at the only boundary that
         # takes these words from an agent, so a renamed option is a signature error
         # rather than a keyword nobody reads 3 calls down. The base is what the
@@ -80,6 +92,10 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
 
         already_active = deps.sessions.get(profile) is not None
         session = await get_session(deps, profile, opts)
+        # Profile metadata, not a creation option: saved once this process holds the
+        # profile's lock, so a refused launch changes nothing, and never "ignored".
+        if retention_days is not None:
+            deps.sessions.set_retention(profile, retention_days)
         page = get_page(session)
         await page.goto(url, timeout=timeout)
 
@@ -87,6 +103,15 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
         if supplied and already_active:
             result += f" (options ignored: {', '.join(supplied)}; session already active)"
         return result
+
+
+def _validate_retention_days(value: object) -> None:
+    """Refuse anything but ``None`` or a whole number ``>= -1``, before any side effect."""
+    if value is not None and not is_retention_days(value):
+        raise ValueError(
+            f"invalid retention_days {value!r}; expected a whole number of days >= -1 "
+            "(0 deletes the profile at close, -1 keeps it forever)"
+        )
 
 
 def _supplied_names(**options: object) -> list[str]:
