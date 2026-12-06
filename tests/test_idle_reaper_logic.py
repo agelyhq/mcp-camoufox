@@ -13,10 +13,11 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from camoufox_mcp.bootstrap import start_idle_reaper, stop_idle_reaper
+from camoufox_mcp.background import start_idle_reaper, stop_task
 from camoufox_mcp.config import ServerConfig
 from camoufox_mcp.daemon.suspend import SuspendDetector
 from camoufox_mcp.sessions import SessionInitOptions, SessionManager
+from camoufox_mcp.sessions.idle_closes import IdleCloseNote
 from camoufox_mcp.sessions.idle_reaper import reap_idle_sessions, reaper_interval
 from tests.fake_clocks import Clocks
 from tests.helpers import isolate_camoufox_env
@@ -80,7 +81,7 @@ async def test_a_profile_with_a_call_in_flight_is_never_closed(harness: _Harness
     # Owed only to a call that has a browser again: nothing relaunched yet.
     assert manager.take_idle_close(PROFILE) is None
     await manager.get_or_create(PROFILE)
-    assert manager.take_idle_close(PROFILE) == TTL_S + 1
+    assert manager.take_idle_close(PROFILE) == IdleCloseNote(TTL_S + 1)
     assert manager.take_idle_close(PROFILE) is None, "the note is owed exactly once"
 
 
@@ -119,7 +120,7 @@ async def test_an_idle_close_keeps_the_creation_options_for_the_relaunch(
 
     assert relaunched.init_options == opts
     assert manager.relaunch_options(PROFILE) == defaults, "spent by the relaunch"
-    assert manager.take_idle_close(PROFILE) == TTL_S + 1
+    assert manager.take_idle_close(PROFILE) == IdleCloseNote(TTL_S + 1)
 
 
 async def _reap(harness: _Harness, steps: list[Any]) -> None:
@@ -233,7 +234,7 @@ async def test_a_zero_ttl_starts_no_reaper(monkeypatch: pytest.MonkeyPatch, data
     on = ServerConfig.from_env()
     reaper = start_idle_reaper(on, SessionManager(on))
     assert reaper is not None
-    await stop_idle_reaper(reaper)
+    await stop_task(reaper)
     assert reaper.cancelled()
 
 

@@ -57,6 +57,8 @@ _OPTIONAL_ENV_VARS = (
     # The idle close is a per-test choice: an ambient short TTL would close browsers
     # mid-test in modules that never asked for it.
     "CAMOUFOX_SESSION_IDLE_TTL",
+    # Same for the retention: an ambient 0 would delete profiles a test still reads.
+    "CAMOUFOX_PROFILE_RETENTION_DAYS",
     # Credentials are opt-in: an ambient config must never switch them on in the default
     # suite, nor point a credential test at a real keyring.
     "CAMOUFOX_BITWARDEN_ACCOUNTS",

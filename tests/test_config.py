@@ -76,6 +76,7 @@ def test_the_env_var_list_is_complete() -> None:
     assert "CAMOUFOX_HEADLESS" in _ENV_VARS
     assert "CAMOUFOX_FINGERPRINT_OS" in _ENV_VARS
     assert "CAMOUFOX_SESSION_IDLE_TTL" in _ENV_VARS
+    assert "CAMOUFOX_PROFILE_RETENTION_DAYS" in _ENV_VARS
 
 
 @pytest.mark.parametrize("variable", _BLANK_MEANS_UNSET)
