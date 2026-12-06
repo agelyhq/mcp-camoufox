@@ -25,7 +25,7 @@ VALID_HEADLESS = ("true", "false", "virtual")
 # release-ordinal range, so the binary drifts on its own. Pinning makes it a
 # reviewable dependency, and the Playwright bound in pyproject.toml is chosen for
 # THIS build's Juggler schema. See docs/decisions.md.
-DEFAULT_BROWSER_VERSION = "152.0.4-beta.28"
+DEFAULT_BROWSER_VERSION = "159.0-beta.43"
 
 # Value of ``CAMOUFOX_BROWSER_VERSION`` that opts out of the pin.
 BROWSER_VERSION_LATEST = "latest"
