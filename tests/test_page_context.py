@@ -17,6 +17,7 @@ from camoufox_mcp.tools._page_line import (
     EVIDENCE_WINDOW_S,
     PAGE_CONTEXT_TOOLS,
     SETTLING_TOOLS,
+    TITLE_UNAVAILABLE,
 )
 from tests.helpers import (
     OBSERVATION_SNAPSHOT_MARK,
@@ -26,6 +27,7 @@ from tests.helpers import (
     open_page,
     tool_text,
 )
+from tests.waits import ANNOUNCED_TIMEOUT_S, until_announced
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -75,14 +77,31 @@ async def test_every_declared_tool_exists(client: Client) -> None:
     assert registered >= PAGE_CONTEXT_TOOLS, PAGE_CONTEXT_TOOLS - registered
 
 
+@pytest.mark.timeout(ANNOUNCED_TIMEOUT_S)
 async def test_click_that_navigates_reports_the_new_page(client: Client, flask_server: str) -> None:
-    """The whole point: the agent learns where the click landed, without asking."""
-    await open_page(client, f"{flask_server}/click")
+    """The whole point: the agent learns where the click landed, without asking.
 
-    result = await _click(client, selector=".nav a")
+    The line is owed to a navigation the browser announces inside the confirmation
+    window, a race a loaded machine loses (issue #37, measured in
+    ``test_observation_interleavings.py``). So the click is repeated until it is
+    announced in time, and a click that lost the race must report nothing rather than
+    anything else: its move then surfaces on the next call, as asserted below in
+    test_errors_stay_one_line_and_the_move_is_reported_next.
+    """
+    here, there = f"{flask_server}/click", f"{flask_server}/"
 
-    assert result.startswith("Clicked <a>"), result
-    assert result.splitlines()[-1] == f"[page] MCP Tool Test Pages | {flask_server}/", result
+    # The title read has a budget of its own, and a loaded machine runs it out too.
+    lines = [f"[page] {title} | {there}" for title in ("MCP Tool Test Pages", TITLE_UNAVAILABLE)]
+
+    async def reports_it(result: str) -> bool:
+        assert result.startswith("Clicked <a>"), result
+        told = [line for line in result.splitlines() if line.startswith("[page] ")]
+        assert told == [] or (len(told) == 1 and told[0] in lines), result
+        return told == result.splitlines()[-1:]
+
+    await until_announced(
+        client, here, there, lambda: _click(client, selector=".nav a"), reports_it
+    )
 
     # Reported once: the next action on the same page adds nothing, because the
     # agent has already been told where it is. reload is in the set, so it would
