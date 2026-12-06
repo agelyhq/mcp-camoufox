@@ -58,6 +58,12 @@ PAGE_CONTEXT_TOOLS = SETTLING_TOOLS | frozenset({"go_back", "reload", NAVIGATE})
 # action therefore pays the short window once, and a real navigation gets a budget
 # that survives a network round trip. Anything slower still surfaces on the agent's
 # next call through Page.shown_url, so nothing is lost, only deferred.
+#
+# "Slower" includes the request itself, which the browser's HTTP layer announces on its
+# own schedule: on a machine busy with other browsers it was seen 23 ms after the click
+# at the median and 3450 ms at worst, after the window on 5 of 240 clicks (issue #37).
+# The window is not lengthened for them, and no test may assert that a navigation wins
+# it: docs/decisions.md, "No wait for a navigation the browser has not announced".
 _POLL_INTERVAL_S = 0.01
 EVIDENCE_WINDOW_S = 0.2
 _COMMIT_BUDGET_S = 1.5
@@ -101,8 +107,8 @@ async def page_context_suffix(
     Appended by the ``@tool`` wrapper to the tools in ``PAGE_CONTEXT_TOOLS``: actions
     that can navigate as a side effect, which is precisely when an agent is surprised.
     For ``navigate`` the comparison is against the requested URL, so only a redirect
-    is reported. The line is never emitted twice: a result that already carries it
-    (``observe='snapshot'``) is left alone.
+    is reported. The line is never emitted twice: a result that already names the page
+    (``observe='snapshot'``) is left alone, and no title is read for it.
 
     Called for every tool, because every result that already shows the current URL
     updates the baseline, whatever tool produced it.
@@ -125,16 +131,27 @@ async def _suffix(page: Page, tool: str, result: str, requested: Any, title_budg
         expected = None
     current = await settled_url(page, tool, expected)
     suffix = ""
-    if tool in PAGE_CONTEXT_TOOLS and expected is not None and not same_place(current, expected):
+    moved = expected is not None and not same_place(current, expected)
+    if tool in PAGE_CONTEXT_TOOLS and moved and not _names(result, current):
         line = PAGE_LINE.format(title=await _title(page, title_budget), url=current)
-        if line not in result:
-            joiner = "" if not result or result.endswith("\n") else "\n"
-            suffix = f"{joiner}{line}"
+        joiner = "" if not result or result.endswith("\n") else "\n"
+        suffix = f"{joiner}{line}"
     if suffix or current in result:
         # The agent has now seen this URL, either from our line or from the tool's
         # own output (navigate, snapshot, go_back, reload, an observation block).
         page.shown_url = current
     return suffix
+
+
+def _names(result: str, url: str) -> bool:
+    """Whether ``result`` already carries a page line for ``url``, whatever its title.
+
+    Asked before the title is read, not after: the header of an observation names the
+    page already, and comparing whole lines sent a second one, for the same page, each
+    time the title read ran out of its budget and came back as ``TITLE_UNAVAILABLE``.
+    """
+    head, _, tail = PAGE_LINE.format(title="\n", url=url).partition("\n")
+    return any(line.startswith(head) and line.endswith(tail) for line in result.splitlines())
 
 
 async def settled_url(page: Page, tool: str, expected: str | None) -> str:
