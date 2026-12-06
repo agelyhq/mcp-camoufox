@@ -151,8 +151,9 @@ That is the best combination of the 2 and it is what the E2E suite runs. On Wind
 and macOS, where Xvfb does not exist, `true` is the fallback.
 
 **Sign in by hand, once.** The most reliable pattern is a visible window, a human
-sign-in including any 2FA, then a persistent profile for everything after. See
-[profiles.md](profiles.md). This also means the agent never handles your credentials.
+sign-in including any 2FA, then a persistent profile for everything after, opened with
+`retention_days=-1` so it is never deleted (an unused profile otherwise goes after 2
+days). See [profiles.md](profiles.md). This also means the agent never handles your credentials.
 
 **Use a residential proxy for hostile targets.** `CAMOUFOX_PROXY` takes a full proxy
 URL and turns on GeoIP, so timezone, locale and geolocation are derived from the proxy
@@ -179,7 +180,8 @@ Work through it in this order, because the cheapest checks eliminate the most ca
 1. Open the same site in a normal browser, on the same machine and the same
    connection. If it also fails there, the problem is your IP, not the browser.
 2. Switch from `headless=true` to a visible or `virtual` window.
-3. Sign in by hand in the visible window, then let the agent reuse the profile.
+3. Sign in by hand in the visible window, opened with `retention_days=-1`, then let the
+   agent reuse the profile.
 4. Try a residential proxy.
 5. Check whether the site is one of those that genuinely require Chrome.
 

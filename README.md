@@ -81,7 +81,8 @@ tracking protection alike.
 **🔑 Sign in once, when you need to.** Every tool takes a `profile` name, and each
 profile is a persistent browser context on disk. For the sites that need an account,
 open a visible window, sign in yourself with your password manager and your 2FA, and
-every later conversation reuses that session. The agent never sees your credentials.
+every later conversation reuses that session (pass `retention_days=-1`, or unused
+profiles are deleted after 2 days). The agent never sees your credentials.
 See [docs/profiles.md](docs/profiles.md). Opt-in, it can also sign in from your Bitwarden
 vault without ever seeing the password: [docs/credentials.md](docs/credentials.md).
 

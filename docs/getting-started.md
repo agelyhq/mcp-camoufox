@@ -28,11 +28,12 @@ Take the GCP console, which will not let an automated Chrome sign in.
 
 ```
 Open the GCP console with the profile "gcp", in a visible window,
-and wait for me.
+keep that profile forever, and wait for me.
 ```
 
 The agent calls `navigate(profile="gcp", url="https://console.cloud.google.com",
-headless=false)`. A Firefox window appears.
+headless=false, retention_days=-1)`. A Firefox window appears. Without
+`retention_days=-1`, a profile unused for 2 days is deleted, sign-in included.
 
 **2. Sign in yourself.** Password, 2FA, hardware key, whatever it asks for. The agent
 is not involved and never sees any of it.
@@ -65,7 +66,8 @@ cancellation, and give me the five cheapest with their addresses.
 ```
 
 Sign in once in that profile if you want it to see your saved lists and prices, and
-every later trip planning conversation reuses it.
+ask for `retention_days=-1` so every later trip planning conversation reuses it: an
+unused profile is otherwise deleted after 2 days.
 
 ## 🪶 Working efficiently
 

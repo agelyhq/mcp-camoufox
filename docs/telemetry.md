@@ -93,11 +93,22 @@ value. A fill records `ref`, `account`, `domain`, `field` and `result`; a listin
  "domain": "example.com", "field": "password", "result": "ok"}}
 ```
 
-2 lifecycle markers also land in `_server.jsonl`: a `server_start` record with a
-config snapshot (proxy redacted to scheme and host), and a `session_closed` record per
-profile whose `args.reason` says why: `close_session` (closed explicitly), `idle` (closed
-after `CAMOUFOX_SESSION_IDLE_TTL` seconds unused) or `shutdown` (the server exited
-cleanly).
+3 lifecycle markers are written outside the tool records. `_server.jsonl` gets a
+`server_start` record with a config snapshot (proxy redacted to scheme and host). The
+profile's own `<name>.jsonl` gets a `session_closed` record whose `args.reason` says why:
+`close_session` (closed explicitly), `idle` (closed after `CAMOUFOX_SESSION_IDLE_TTL`
+seconds unused) or `shutdown` (the server exited cleanly). And `_server.jsonl` gets a
+`profile_deleted` record (`profile` null) per profile directory the retention deleted,
+with `args.profile`, `args.reason` (`retention_0`: deleted at or after its close with a
+retention of 0; `expired`: unused past its retention days) and `args.unused_days`, 1
+decimal. It goes to the server log because the profile is gone, and a fresh profile of
+the same name must not inherit its predecessor's last line. A failed deletion writes no
+record, only a warning in the server log (`Retention review of <name> failed; retried
+next sweep`, with the traceback), and is retried at the next sweep; a `close_session`
+whose deletion failed replies that the data is still on disk, never an error. The
+retention also reads each `<name>.jsonl`'s modification time as a use of that profile:
+every server version appends to it on each tool call, including versions that write no
+last-use stamp.
 
 One limit worth knowing before you count on it: a server killed by a signal writes
 nothing. An MCP client normally ends a session by closing the pipe, which is a clean exit
