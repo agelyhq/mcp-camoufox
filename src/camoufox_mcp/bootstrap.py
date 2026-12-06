@@ -2,17 +2,15 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import time
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING
 
 from fastmcp import FastMCP
 
-from camoufox_mcp.daemon.suspend import SuspendDetector
+from camoufox_mcp.background import start_idle_reaper, start_profile_sweeper, stop_task
 from camoufox_mcp.deadlines import bounded
 from camoufox_mcp.proxy_url import redact_proxy
 from camoufox_mcp.sessions import SessionManager
-from camoufox_mcp.sessions.idle_reaper import reap_idle_sessions, reaper_interval
 from camoufox_mcp.telemetry import TelemetryLogger, UsageRecord, now_iso
 from camoufox_mcp.tools import register_all_tools
 from camoufox_mcp.tools._base import ToolDeps
@@ -22,12 +20,11 @@ if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable
 
     from camoufox_mcp.config import ServerConfig
+    from camoufox_mcp.sessions.profile_retention import ProfileDeletion
 
 SERVER_NAME = "Camoufox Browser"
 # The shutdown sweep spawns at most 1 `bw lock` per expired account; never hang the exit.
 EXPIRY_SWEEP_DEADLINE_S = 15.0
-# A reaper cancelled mid-close still finishes that browser's bounded teardown first.
-REAPER_STOP_DEADLINE_S = 15.0
 
 # Everything true of every tool is stated here once instead of in 27 docstrings: the
 # tool list is re-sent in full on every conversation, so doctrine repeated per tool is
@@ -42,7 +39,9 @@ PROFILES
   for the site. Names never share state.
 - "ProfileInUseError: profile 'p' is locked by another process" means another process
   owns that browser. Pick a different name instead of retrying.
-- `close_session(profile)` when finished. The profile stays on disk for reuse.
+- `close_session(profile)` when finished. Unused profiles are deleted after
+  CAMOUFOX_PROFILE_RETENTION_DAYS (default 2): pass `retention_days=-1` to `navigate`
+  for a profile you sign into by hand.
 - An idle profile's browser may be closed (CAMOUFOX_SESSION_IDLE_TTL). The next call
   relaunches it and says so: every tab and uid is reset. `navigate(keep_alive=true)` at
   launch exempts it.
@@ -117,7 +116,11 @@ def build_deps(config: ServerConfig) -> ToolDeps:
     credentials module is imported, so neither ``keyring`` nor ``bw`` is ever touched.
     """
     telemetry = TelemetryLogger(config.logs_dir)
-    sessions = SessionManager(config, on_closed=_session_closed_marker(telemetry))
+    sessions = SessionManager(
+        config,
+        on_closed=_session_closed_marker(telemetry),
+        on_deleted=_profile_deleted_marker(telemetry),
+    )
     if config.bitwarden is None:
         return ToolDeps(config=config, sessions=sessions, telemetry=telemetry)
 
@@ -156,6 +159,34 @@ def _session_closed_marker(telemetry: TelemetryLogger) -> Callable[[str, str], N
     return on_closed
 
 
+def _profile_deleted_marker(telemetry: TelemetryLogger) -> Callable[[ProfileDeletion], None]:
+    """The observer told of each profile directory the retention deleted.
+
+    Written to ``_server.jsonl`` (``profile=None``): the profile is gone, and its name
+    may be reused by a fresh one whose own log must not start with its predecessor's end.
+    """
+
+    def on_deleted(deletion: ProfileDeletion) -> None:
+        telemetry.log(
+            UsageRecord(
+                ts=now_iso(),
+                profile=None,
+                tool="profile_deleted",
+                args={
+                    "profile": deletion.profile,
+                    "reason": deletion.reason,
+                    "unused_days": deletion.unused_days,
+                },
+                duration_ms=0.0,
+                ok=True,
+                error=None,
+                result=None,
+            )
+        )
+
+    return on_deleted
+
+
 def build_server(config: ServerConfig, deps: ToolDeps | None = None) -> FastMCP:
     """Compose the FastMCP server: dependencies, lifespan and tool registration.
 
@@ -176,6 +207,7 @@ def build_server(config: ServerConfig, deps: ToolDeps | None = None) -> FastMCP:
         # Expired vault keys are locked and forgotten even when no tool touches them.
         expiry = asyncio.create_task(credentials.keep_expiry()) if credentials is not None else None
         reaper = start_idle_reaper(config, sessions)
+        sweeper = start_profile_sweeper(sessions)
         try:
             # Deliberately empty. Whatever is yielded here becomes
             # ``Context.lifespan_context``, FastMCP-visible from inside any tool body,
@@ -188,7 +220,8 @@ def build_server(config: ServerConfig, deps: ToolDeps | None = None) -> FastMCP:
                 refresh.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await refresh
-            await stop_idle_reaper(reaper)
+            await stop_task(sweeper)
+            await stop_task(reaper)
             await sessions.shutdown()
             if expiry is not None:
                 expiry.cancel()
@@ -200,37 +233,6 @@ def build_server(config: ServerConfig, deps: ToolDeps | None = None) -> FastMCP:
     mcp = FastMCP(name=SERVER_NAME, instructions=server_instructions(config), lifespan=lifespan)
     register_all_tools(mcp, deps)
     return mcp
-
-
-def start_idle_reaper(config: ServerConfig, sessions: SessionManager) -> asyncio.Task[None] | None:
-    """Start the task closing idle profiles; ``None`` when ``CAMOUFOX_SESSION_IDLE_TTL=0``.
-
-    Started from the lifespan, which FastMCP runs once per process in both modes (the
-    stdio server and the daemon's HTTP app), so each ``SessionManager`` gets exactly 1.
-    The suspend detector reads ``time.monotonic``, the manager's default activity clock.
-    """
-    ttl = config.session_idle_ttl_seconds
-    if ttl == 0:
-        return None
-    interval = reaper_interval(ttl)
-    suspend = SuspendDetector(interval, mono=time.monotonic, wall=time.time)
-    return asyncio.create_task(
-        reap_idle_sessions(sessions, ttl, suspend=suspend, interval_s=interval)
-    )
-
-
-async def stop_idle_reaper(reaper: asyncio.Task[None] | None) -> None:
-    """Cancel the reaper and wait for it, under :data:`REAPER_STOP_DEADLINE_S`."""
-    if reaper is None:
-        return
-    reaper.cancel()
-    with contextlib.suppress(TimeoutError):
-        await bounded(_settled(reaper), REAPER_STOP_DEADLINE_S)
-
-
-async def _settled(task: asyncio.Task[None]) -> None:
-    with contextlib.suppress(asyncio.CancelledError):
-        await task
 
 
 def _log_server_start(config: ServerConfig, telemetry: TelemetryLogger) -> None:

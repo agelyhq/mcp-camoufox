@@ -6,6 +6,7 @@ import re
 from camoufox_mcp.sessions.errors import (
     PLAYWRIGHT_ERROR,
     PLAYWRIGHT_TIMEOUT_ERROR,
+    ProfileClosedError,
     ProfileInUseError,
 )
 
@@ -35,6 +36,7 @@ _CONTRACT_ERRORS: tuple[type[BaseException], ...] = (
     ValueError,
     TimeoutError,
     ProfileInUseError,
+    ProfileClosedError,
     PLAYWRIGHT_ERROR,
 )
 

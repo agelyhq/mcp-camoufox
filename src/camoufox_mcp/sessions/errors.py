@@ -24,6 +24,14 @@ class ProfileInUseError(RuntimeError):
         super().__init__(f"profile '{profile}' is locked by another process")
 
 
+class ProfileClosedError(RuntimeError):
+    """A profile's browser closed under a call that needed it open (a concurrent close)."""
+
+    def __init__(self, profile: str) -> None:
+        self.profile = profile
+        super().__init__(f"profile '{profile}' was closed meanwhile; call navigate again")
+
+
 class NoActivePageError(RuntimeError):
     """The session holds no tab to act on: every one of them has been closed."""
 
