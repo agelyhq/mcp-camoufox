@@ -318,6 +318,53 @@ the selector route attaching, is proved by `tests/test_upload.py`; the absence o
 subscription is read off the source by `tests/test_driver_footprint.py`. Should the driver
 ever intercept the dialog without a handle, this decision is up for revisiting.
 
+## No wait for a navigation the browser has not announced
+
+`click`, `click_at` and `fill` return when the browser acknowledges the event, and that
+acknowledgement says nothing about whether the tab is about to navigate. The first public
+evidence is the tab's document request, which the browser's HTTP layer announces on its
+own schedule. An action waits 200 ms for it, then for the commit: up to 10 s when an
+`observe` block was asked for, 1.5 s otherwise. An `observe` block keeps looking until its
+read is done: a request announced before the read starts is waited for, and one announced
+during the read costs a second read. A request announced after the result is built belongs
+to an action reported as staying put: no `[page]` line, and an `observe` block describing
+the page being left, whose uids die with it. The move itself is not lost: the next call
+reports it.
+
+Issue #37 measured how often, on the pinned stack (camoufox 0.5.4, the 152.0.4-beta.28
+build, playwright 1.60) and a machine busy with other browsers. Over 240 navigating
+clicks, each the first action of a cold session, the request was seen 23 ms after the
+acknowledgement at the median, 73 ms at the 90th centile, 422 ms at the 99th and 3450 ms
+at worst. 5 came after the window: the read that follows it caught 1, and the other 4
+were reported as staying put, their request arriving 10, 43, 499 and 1987 ms after the
+result was built. All 240 did navigate. With 3 busy loops per core added, a request came
+12.2 s after its click. On an idle machine it is seen after 5 to 11 ms
+(`tools/_page_line.py`).
+
+We do not lengthen the window. Every action that does not navigate pays it in full, and
+no few hundred milliseconds buy back a tail measured in seconds.
+
+We do not take the start of the navigation from the driver either, although it has it.
+Juggler announces `Page.linkClicked` and `Page.navigationStarted` from the content
+process: over 56 click navigations of 1 warm session on the same machine, the driver held
+the second 60 ms before the request at the median, 249 ms at the 90th centile and 7564 ms
+at worst. It keeps both to itself (`_onLinkClicked` and `_onNavigationStarted`,
+coreBundle.js:43430 at playwright 1.60, feeding `frameRequestedNavigation`, :17220). What
+reads them back is its own selector actions (`performActionPreChecks`, :20030), and those
+write to the page: see "No file chooser interception". 1 public call does leak it: with a
+navigation pending, `page.title()` does not ask the page and answers `""`, then
+`Loading <url>` once the request is known (`_title`, :18437; measured on a page titled
+"Click Test"). That is an undocumented fallback, the answer an untitled page or an open
+dialog also gives, so nothing is built on it. The line numbers are bound to the pinned
+driver and are refreshed on the next deliberate bump.
+
+So a late announcement stays a deferral, and the suite is written for it: no test asserts
+that a navigation wins the window. `tests/test_observation_interleavings.py` holds each
+order of events as a fixture, and the browser tests repeat the action until its navigation
+is announced in time, holding every attempt, the lost ones included, to a result that
+never describes 1 page while naming another. Should the driver expose the start of a
+navigation on its public surface, this decision is up for revisiting.
+
 ## uBlock Origin stays on
 
 Camoufox adds its own addons to every browser it launches, uBlock Origin among them, and

@@ -120,6 +120,13 @@ prefixes are refused only at the start of a selector, so `[role="button"]` and
 There is deliberately no `screenshot` mode, because `screenshot` is the only tool
 allowed to return an image.
 
+When the action navigates, the observation waits for the new page and describes it. That
+holds for a navigation the browser announces within a short window after the action. One
+it announces later (a handler that navigates after a delay, a browser slowed down by a
+busy machine) is not in the observation, which then describes the page as it was, and the
+next call reports the move. Why the window is not longer is in
+[decisions.md](decisions.md).
+
 ## 📜 Scripting
 
 | Tool | Key parameters | What it does |
