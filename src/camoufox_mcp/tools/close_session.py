@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from camoufox_mcp.sessions.close_outcome import CloseOutcome
 from camoufox_mcp.tools._base import tool
 
 if TYPE_CHECKING:
@@ -17,8 +18,17 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
 
         Idempotent: closing an inactive profile succeeds quietly.
         """
-        was_active = deps.sessions.get(profile) is not None
-        await deps.sessions.close_session(profile)
-        if was_active:
-            return f"Closed session '{profile}' (profile data preserved on disk)."
-        return f"No active session for '{profile}'; nothing to close."
+        outcome = await deps.sessions.close_session(profile)
+        if outcome is CloseOutcome.NOT_OPEN:
+            return f"No active session for '{profile}'; nothing to close."
+        return f"Closed session '{profile}' ({_DATA[outcome]})."
+
+
+# What each close did to the profile's data on disk.
+_DATA = {
+    CloseOutcome.KEPT: "profile data preserved on disk",
+    CloseOutcome.DELETED: "profile data deleted: retention 0",
+    CloseOutcome.REVIEW_FAILED: (
+        "profile data still on disk: its retention check failed, retried at the next sweep"
+    ),
+}
