@@ -6,6 +6,70 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+**Upgrading deletes unused profiles.** Every profile already on disk, signed-in ones
+included, gets the new 2-day default: once unused for 2 days after the upgrade, it is
+deleted. To keep one, call `navigate(profile=<name>, url=..., retention_days=-1)` within
+that window; to keep the old never-delete behaviour for every profile, set
+`CAMOUFOX_PROFILE_RETENTION_DAYS=-1` (it also protects profiles stamped before you set
+it). Restart every server sharing the data dir, so each one stamps the profiles it uses.
+
+### Added
+
+- **Unused profile directories are deleted after a retention period** (#34). Counted from
+  the profile's last use, never its creation: `0` deletes it as soon as its browser
+  closes (`close_session`, idle close, shutdown, or the next sweep if the process died),
+  `N` once unused for more than `N` days, `-1` never. `CAMOUFOX_PROFILE_RETENTION_DAYS`
+  sets the server default (`2`; blank means unset; a whole number from `-1` up, anything
+  else refused at startup). `navigate` takes `retention_days` (`null`/omitted keeps the
+  stored value; a strict integer, so `true` or `"2"` is refused by the schema and `-2` by
+  the tool, before any side effect): profile metadata, not a creation option, so it is
+  stored whenever passed, on an open profile too, never listed as "options ignored", and
+  kept across restarts in `<data_dir>/profile_meta/<name>.json` (`retention_days`, null
+  meaning the server default; `default_days`, the default of the process that wrote it;
+  and `last_used`, wall-clock seconds stamped at launch, at close and by each sweep of an
+  open profile; written atomically and fsynced, by the lock holder only). A profile that
+  never chose is held to the most conservative of `default_days` and the sweeping
+  process's default, so servers sharing a data dir never delete what one of them keeps.
+  The last use is the latest of that stamp, the last stamp this process attempted (so a
+  write failing on a full disk never ages a profile just used) and the mtime of
+  `logs/<name>.jsonl` (so a pre-retention server still using the profile counts).
+  Unreadable or invalid metadata keeps its profile and is never rewritten, except by an
+  explicit `retention_days`. A profile already on disk without metadata is stamped by the
+  first sweep that sees it, so the earliest deletion after the upgrade is 2 days later. A
+  sweeper task, a sibling of the idle reaper started by the server lifespan (so in daemon
+  mode only the daemon sweeps), runs at start and hourly; it takes a profile's file lock
+  only when the profile looks due or unstamped, so it never refuses another process's
+  launch of a kept profile. A deletion holds the profile's launch lock and file lock,
+  skips a profile open in this process or locked by another, refuses symlinks and invalid
+  names, renames the directory into `<data_dir>/profiles/.trash/` (the profiles' own
+  filesystem, a name no profile can take) and then removes it off the event loop under a
+  30 s bound; the `.lock` file is never deleted; a failure is logged and retried at the
+  next sweep, never raised into a tool call. `close_session`
+  replies `profile data deleted: retention 0` when it deleted the profile, and says the
+  data is still on disk, retried at the next sweep, when that deletion failed; the first
+  call after an idle close that deleted one says the profile was deleted and relaunched
+  fresh, signed out; that relaunch keeps the retention the profile had chosen. Each
+  deletion writes a `profile_deleted` record to `_server.jsonl` with `profile`, `reason`
+  (`retention_0` or `expired`) and `unused_days`. `SERVER_INSTRUCTIONS` now names the
+  retention and `retention_days=-1` instead of promising the profile stays on disk;
+  `tests/payload_baseline.json` re-measured (+223 payload chars, +122 instruction chars).
+- `sessions/errors.py:ProfileClosedError`, raised when a profile closes under a
+  `navigate` that was about to store its retention.
+
+### Changed
+
+- `bootstrap.py`'s `start_idle_reaper` and `stop_idle_reaper` moved to the new
+  `background.py`, as `start_idle_reaper` and `stop_task`, next to
+  `start_profile_sweeper`.
+- `SessionManager.close_session` returns whether it deleted the profile, and
+  `take_idle_close` returns an `IdleCloseNote` (`idle_s`, `profile_deleted`) instead of a
+  float.
+
+### Fixed
+
+- `docs/telemetry.md` said `session_closed` lands in `_server.jsonl`; it is written to the
+  profile's own log.
+
 ## [0.6.0] - 2026-12-03
 
 ### Added
