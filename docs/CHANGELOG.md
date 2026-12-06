@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-06
+
 **Upgrading deletes unused profiles.** Every profile already on disk, signed-in ones
 included, gets the new 2-day default: once unused for 2 days after the upgrade, it is
 deleted. To keep one, call `navigate(profile=<name>, url=..., retention_days=-1)` within
@@ -1205,7 +1207,8 @@ backed by Camoufox, with per-profile session isolation.
 
 - The S3 profile sync stack. Profiles are local-disk only.
 
-[Unreleased]: https://github.com/agelyhq/mcp-camoufox/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/agelyhq/mcp-camoufox/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/agelyhq/mcp-camoufox/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/agelyhq/mcp-camoufox/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/agelyhq/mcp-camoufox/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/agelyhq/mcp-camoufox/compare/v0.4.5...v0.5.0
