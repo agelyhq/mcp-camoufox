@@ -17,6 +17,7 @@ import asyncio
 from camoufox_mcp.dom import click_point, unconfirmed_click_note
 from camoufox_mcp.sessions.network import NetworkMonitor
 from camoufox_mcp.tools._page_line import TITLE_UNAVAILABLE, page_context_suffix
+from tests.helpers import OBSERVATION_SNAPSHOT_MARK
 
 # Small enough that an expiry costs the suite nothing, large enough that an answering
 # driver is never mistaken for a silent one.
@@ -115,4 +116,27 @@ async def test_the_page_line_survives_a_title_the_page_never_answers() -> None:
 
     assert suffix == f"\n[page] {TITLE_UNAVAILABLE} | http://tab.test/webauthn/verify"
     assert tab.title_cancelled is True
+    assert tab.shown_url == "http://tab.test/webauthn/verify"
+
+
+async def test_a_result_naming_the_page_already_gets_no_second_line() -> None:
+    """An observation's own header names the page, so no title is read to say it again.
+
+    Read all the same, a title the page did not answer in time came back as a second
+    line for the same page under another title, and that read ran out of its 3 s on 2
+    of 21 clicks under 3 busy loops per core.
+    """
+    tab = SilentTitleTab()
+    observed = (
+        f"Clicked <a> at (1, 2)\n\n{OBSERVATION_SNAPSHOT_MARK}\n"
+        "[page] Verify | http://tab.test/webauthn/verify\n  [button e1] Continue"
+    )
+
+    suffix = await asyncio.wait_for(
+        page_context_suffix(tab, "click", observed, title_budget=BUDGET),  # type: ignore[arg-type]
+        timeout=BUDGET * 25,
+    )
+
+    assert suffix == ""
+    assert tab.title_cancelled is False, "the title was read for a page the result names"
     assert tab.shown_url == "http://tab.test/webauthn/verify"
