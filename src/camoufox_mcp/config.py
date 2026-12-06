@@ -8,7 +8,11 @@ from platformdirs import user_data_dir
 
 from camoufox_mcp.config_bitwarden import BitwardenConfig, load_bitwarden_config
 from camoufox_mcp.config_daemon import parse_daemon_ttl, parse_lease_interval
-from camoufox_mcp.config_sessions import parse_session_idle_ttl, parse_viewport
+from camoufox_mcp.config_sessions import (
+    parse_profile_retention_days,
+    parse_session_idle_ttl,
+    parse_viewport,
+)
 from camoufox_mcp.proxy_url import parse_proxy
 from camoufox_mcp.session_defaults import SessionDefaults
 
@@ -105,6 +109,7 @@ class ServerConfig:
     humanize: float | None
     session_defaults: SessionDefaults
     session_idle_ttl_seconds: int
+    profile_retention_days: int
     daemon_enabled: bool
     daemon_ttl_seconds: int
     daemon_lease_interval_seconds: float
@@ -191,6 +196,9 @@ class ServerConfig:
             humanize=_parse_humanize(os.getenv("CAMOUFOX_HUMANIZE")),
             session_defaults=_parse_session_defaults(),
             session_idle_ttl_seconds=parse_session_idle_ttl(os.getenv("CAMOUFOX_SESSION_IDLE_TTL")),
+            profile_retention_days=parse_profile_retention_days(
+                os.getenv("CAMOUFOX_PROFILE_RETENTION_DAYS")
+            ),
             daemon_enabled=(os.getenv("CAMOUFOX_DAEMON", "false").lower() == "true"),
             daemon_ttl_seconds=parse_daemon_ttl(os.getenv("CAMOUFOX_DAEMON_TTL")),
             daemon_lease_interval_seconds=parse_lease_interval(

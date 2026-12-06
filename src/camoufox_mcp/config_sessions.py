@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 DEFAULT_SESSION_IDLE_TTL_S = 1800
+DEFAULT_PROFILE_RETENTION_DAYS = 2
+# The retention that keeps a profile on disk forever; also the lowest value accepted.
+RETENTION_NEVER = -1
 
 
 def parse_session_idle_ttl(raw: str | None) -> int:
@@ -23,6 +26,30 @@ def parse_session_idle_ttl(raw: str | None) -> int:
         ) from exc
     if value < 0:
         raise ValueError(f"Invalid CAMOUFOX_SESSION_IDLE_TTL={raw!r}; must be >= 0 (0 disables)")
+    return value
+
+
+def parse_profile_retention_days(raw: str | None) -> int:
+    """``CAMOUFOX_PROFILE_RETENTION_DAYS``: days an unused profile is kept on disk.
+
+    A whole number of days counted from the profile's last use: ``0`` deletes it as soon
+    as its browser closes, ``-1`` never. Blank means unset. Anything else is refused at
+    startup, naming the variable, rather than surfacing as a sweep deleting the wrong
+    profiles or none.
+    """
+    if raw is None or raw.strip() == "":
+        return DEFAULT_PROFILE_RETENTION_DAYS
+    try:
+        value = int(raw.strip())
+    except ValueError as exc:
+        raise ValueError(
+            f"Invalid CAMOUFOX_PROFILE_RETENTION_DAYS={raw!r}; expected a whole number of "
+            "days, 0 (delete at close) or -1 (never delete)"
+        ) from exc
+    if value < RETENTION_NEVER:
+        raise ValueError(
+            f"Invalid CAMOUFOX_PROFILE_RETENTION_DAYS={raw!r}; must be >= -1 (-1 never deletes)"
+        )
     return value
 
 
