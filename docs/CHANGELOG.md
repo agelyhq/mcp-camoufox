@@ -8,13 +8,14 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
-- **An observed action could read through a navigation it already knew about** (#37).
-  `click`, `click_at` and `fill` wait 200 ms for the browser to announce a navigation, and
-  an `observe` block then waits for the commit. A document request announced just after
-  that window, while the page was being readied for the read, was folded into the position
-  the read is compared with: nothing waited for its commit, and the result described the
-  page being left. The pending navigation is now looked for in the same turn the read
-  starts from, and waited for like one announced in time.
+- **An observed action could read through a second navigation it already knew about.**
+  When an action's navigation committed after the 1.5 s the `[page]` line waits, an
+  `observe` block waited for that commit, then for the new document to get ready. A
+  document request the new page made in that time, a redirect from its head, was folded
+  into the position the read is compared with: nothing waited for its commit, and the
+  result described a page about to be left. A request announced while the new document
+  gets ready is now waited for like the first one. This is not what issue #37 met: on a
+  loaded page nothing can be announced between the evidence window and the read.
 - **An observed action could name the page it led to twice.** The `[page]` line was
   compared whole with the observation's own header, so a title read that ran out of its
   3 s added a second line for the same page, under `(title unavailable: the page did not
@@ -23,16 +24,18 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
-- **The tests of an action that navigates no longer have to win a race** (#37). A request
-  announced after the read is a different case, and stays one. On a busy machine 5 of 160
-  runs of 1 observed click returned the page being left, and in each of the 6 such
-  results that were timed the request arrived after the result was built, from 1 ms to
-  2 s after. That is the documented deferral, which 5 tests asserted as a defect. They now
-  repeat the action until the browser announces it in time and hold every attempt to a
-  result that never describes 1 page while naming another, and each order of events is a
-  fixture in `tests/test_observation_interleavings.py`. `docs/decisions.md`, "No wait for
-  a navigation the browser has not announced", records the measurements and why the
-  window stays where it is, and `docs/tools.md` states the limit under `observe`.
+- **The tests of an action that navigates no longer have to win a race** (#37). On a
+  busy machine 5 of 160 runs of 1 observed click returned the page being left, and in
+  each of the 6 such results that were timed the request for the new page arrived after
+  the result was built, from 1 ms to 2 s after: the documented deferral, which 5 tests
+  asserted as a defect. They now repeat the action until the browser announces its
+  navigation in time, fail on a run of lost attempts no waiting product was measured
+  near, and hold every attempt to a result that never describes 1 page while naming
+  another. Each order of events is a fixture in `tests/test_observation_interleavings.py`,
+  whose scripted tab hands control back to the event loop only where the driver does.
+  `docs/decisions.md`, "No wait for a navigation the browser has not announced", records
+  the measurements and why the window stays where it is, and `docs/tools.md` states the
+  limit under `observe`.
 
 ## [0.7.0] - 2026-12-06
 
