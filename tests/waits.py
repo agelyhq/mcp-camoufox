@@ -48,6 +48,17 @@ INTERVAL_S = 0.25
 # was measured holding 1 request for 34.6 s, past navigate's own 30 s budget.
 ANNOUNCED_DEADLINE_S = 150.0
 LANDED_DEADLINE_S = 60.0
+# How many attempts in a row until_announced may lose before it fails, by what the
+# result has to show. The repeats must absorb a browser that announced the navigation
+# late, and never find a product that stopped waiting the 1 lucky attempt it needs:
+# with the waits removed, 290 attempts out of 290 lost. An observation waits up to
+# 10 s for the commit, and its 4 tests won their first attempt 16 times in 16 with 3
+# busy loops per core. The bare "[page]" line gives a commit 1.5 s, which a cold
+# session on a loaded machine often misses: with 3 busy loops per core its test lost
+# 21 attempts of 40 over 19 runs, 7 in a row once, and at most 2 in a row in 20 runs
+# on an unloaded share of the machine.
+OBSERVATION_LOST_ALLOWED = 5
+PAGE_LINE_LOST_ALLOWED = 15
 # The limit of a test built on until_announced, in place of the suite's 180 s: the
 # repeats, then the navigation and the action the last of them may still be in.
 ANNOUNCED_TIMEOUT_S = 300
@@ -202,6 +213,8 @@ async def until_announced(
     there: str,
     act: Callable[[], Awaitable[str]],
     shows_it: Callable[[str], Awaitable[bool]],
+    *,
+    lost_allowed: int = OBSERVATION_LOST_ALLOWED,
 ) -> str:
     """Repeat an action navigating from ``here`` to ``there`` until its result shows it.
 
@@ -217,14 +230,25 @@ async def until_announced(
     under it, and it is not asserted on: how late a browser announces a request is
     what no test here may depend on. Starting over replaces it either way.
 
+    More than ``lost_allowed`` lost attempts in a row fail the test: the repeats absorb
+    a browser that announced late, not a product that stopped waiting.
+
     A test built on this takes ``pytest.mark.timeout(ANNOUNCED_TIMEOUT_S)``.
     """
 
+    lost = 0
+
     async def attempt() -> tuple[str, bool]:
+        nonlocal lost
         await open_until_landed(client, here)
         result = await act()
         shown = await shows_it(result)
         if not shown:
+            lost += 1
+            assert lost <= lost_allowed, (
+                f"{lost} attempts in a row did not show the navigation to {there}: a "
+                f"product that waits for it loses 1 seldom. The last result:\n{result}"
+            )
             await poll_tool_or_last(
                 client,
                 "snapshot",

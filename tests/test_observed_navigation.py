@@ -14,6 +14,9 @@ navigation, a race the product bounds and does not promise to win:
 as a fixture. So every attempt here is held to what is true at any speed, a result that
 never describes 1 page while naming another, and the action is repeated until the
 browser announces its navigation in time, which is the outcome these tests are about.
+The repeats are capped (``tests/waits.py:OBSERVATION_LOST_ALLOWED``): a product that
+never waits loses nearly every attempt, and must not pass on the 1 it happens to win.
+The scripted tests pin where the product waits; these pin that it does, in a browser.
 """
 
 from __future__ import annotations
@@ -88,7 +91,7 @@ def _lines_naming(index: str) -> tuple[str, str]:
     return f"[page] {INDEX_TITLE} | {index}", f"[page] {TITLE_UNAVAILABLE} | {index}"
 
 
-def _first_label(tree: str) -> str | None:
+def _first_label(tree: str) -> str:
     """The text of the first named element in a rendered tree, whatever page it is."""
     for line in tree.splitlines():
         stripped = line.strip()
@@ -97,7 +100,7 @@ def _first_label(tree: str) -> str | None:
         head, _, text = stripped.partition("] ")
         if " e" in head and text.strip():
             return text.split("(")[0].strip()
-    return None
+    raise AssertionError(f"no named element in the observation:\n{tree}")
 
 
 async def _tree_is_of_1_page(client: Client, result: str, here: str, there: str) -> bool:
@@ -118,11 +121,8 @@ async def _tree_is_of_1_page(client: Client, result: str, here: str, there: str)
     if _url_named(lines[0]) == here:
         return False
     assert _url_named(lines[0]) == there, result
-    label = _first_label(tree)
-    if label is None:
-        # The new document, read before it had anything to name.
-        return False
-    uid = extract_uid(tree, label)
+    # Named and empty is a document read before it was ready, which the wait forbids.
+    uid = extract_uid(tree, _first_label(tree))
     read = tool_text(
         await client.call_tool("get_element", {"profile": PROFILE, "uid": uid, "prop": "text"})
     )
