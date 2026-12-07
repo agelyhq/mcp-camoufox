@@ -97,11 +97,14 @@ def _position(page: Page) -> tuple[str, int]:
 async def _quiet_position(page: Page, mark: int | None) -> tuple[str, int]:
     """Where the tab is, once every document it asked for after ``mark`` was waited for.
 
-    Every wait hands control back to the event loop, where a document request can be
-    announced. One announced while the previous document was getting ready used to
-    become part of the position a read is compared with, so the tab was read through
-    a navigation that was known and never waited for. The position is therefore taken
-    in the same turn as the look that found nothing new to wait for.
+    On a loaded document nothing here hands control back to the event loop: the
+    readiness wait is answered from lifecycle events the driver already recorded. A
+    navigation that commits late is different: its commit is waited for, then its new
+    document is given time to get ready, and a document request can be announced in
+    that time, a redirect started from the new page's head. That one used to become
+    part of the position a read is compared with, so the tab was read through a
+    navigation that was known and never waited for. The position is therefore taken in
+    the same turn as the look that found nothing new to wait for.
 
     ``mark`` is ``None`` for a tool that awaits its own navigation: nothing to wait for.
     """

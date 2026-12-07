@@ -24,9 +24,13 @@ late it was announced and however late it commits, one announced while the page 
 being read costs that read, one announced after it is reported by the next call, and a
 tab that never settles is named instead of described.
 
-The first of those did not hold when this issue was opened: a request announced between
-the window and the read was folded into the position the read is compared with, and the
-tab was read through a navigation that was known.
+The first of those did not hold in 1 order of events, which is not the one behind the
+issue's failures. On a document that has loaded, nothing between the window and the read
+hands control back to the event loop, so nothing can be announced there. The one wait
+that does block is for a navigation that commits after the page line's own budget: its
+new document is then given time to get ready, and a second document request announced
+in that time, a redirect started from the new page's head, was folded into the position
+the read is compared with. The tab was read through a navigation that was known.
 """
 
 from __future__ import annotations
@@ -49,8 +53,13 @@ if TYPE_CHECKING:
 
 CLICK = "http://tab.test/click"
 INDEX = "http://tab.test/"
-TEXT = {CLICK: "the page the click was made on", INDEX: "the page the click led to"}
-TITLE = {CLICK: "Click Test", INDEX: "Index"}
+NEXT = "http://tab.test/next"
+TEXT = {
+    CLICK: "the page the click was made on",
+    INDEX: "the page the click led to",
+    NEXT: "the page that one sent the tab on to",
+}
+TITLE = {CLICK: "Click Test", INDEX: "Index", NEXT: "Next"}
 
 
 class _Tab(EventTab):
@@ -59,21 +68,29 @@ class _Tab(EventTab):
     It answers the 3 calls an observation makes of the driver and records which
     document each read saw, so a test asserts on what was read, never on how long
     anything took.
+
+    It hands control back to the event loop only where the driver does. Waiting for
+    DOMContentLoaded on a document that reached it is answered from the lifecycle
+    events the driver already recorded, in the same turn: nothing can be announced
+    during that call. Only a document the test committed, and that is still getting
+    ready, makes the wait yield, and ``while_getting_ready`` is what the browser does
+    in that time.
     """
 
     def __init__(self) -> None:
         super().__init__()
         self.url = CLICK
+        self.ready = True
         self.reads: list[str] = []
         self.during_read: list[Callable[[], object]] = []
+        self.while_getting_ready: list[Callable[[], object]] = []
         self.read = asyncio.Event()
         self.readiness_asked = asyncio.Event()
-        self.readiness_checks = 0
-        self.at_readiness_check: dict[int, Callable[[], object]] = {}
 
     def commit(self, url: str) -> None:
         """Replace the document, as the content process announces it."""
         self.url = url
+        self.ready = False
         self.navigated()
 
     async def evaluate(self, expression: str, arg: Any = None) -> str:
@@ -89,10 +106,14 @@ class _Tab(EventTab):
         return TITLE[self.url]
 
     async def wait_for_load_state(self, state: str, timeout: float | None = None) -> None:
-        """A local document is ready at once; the call is the cue that it was asked."""
-        self.readiness_checks += 1
-        self.at_readiness_check.get(self.readiness_checks, lambda: None)()
+        """Answered at once on a ready document; otherwise a wait the browser acts in."""
         self.readiness_asked.set()
+        if self.ready:
+            return
+        await asyncio.sleep(0)
+        if self.while_getting_ready:
+            self.while_getting_ready.pop(0)()
+        self.ready = True
 
 
 def _clicked() -> tuple[_Tab, Page]:
@@ -105,6 +126,13 @@ def _clicked() -> tuple[_Tab, Page]:
     page = Page(cast("Any", tab))
     note_page(page, "click")
     return tab, page
+
+
+async def _set_or_returned(event: asyncio.Event, observing: asyncio.Future[str]) -> None:
+    """Wait for ``event``, or for the observation to return without it ever being set."""
+    waiting = asyncio.ensure_future(event.wait())
+    await asyncio.wait({waiting, observing}, return_when=asyncio.FIRST_COMPLETED)
+    waiting.cancel()
 
 
 def _observed(url: str) -> str:
@@ -134,38 +162,41 @@ async def test_an_announced_navigation_is_waited_for_until_it_commits() -> None:
     assert tab.reads == [INDEX], tab.reads
 
 
-async def test_a_navigation_announced_just_before_the_read_is_waited_for() -> None:
-    """Announced after the window and before the read: known, so not read through.
+async def test_a_navigation_announced_while_the_new_page_gets_ready_is_waited_for() -> None:
+    """A second request, announced while the first navigation's document got ready.
 
-    Every wait between the window and the read hands control back to the event loop.
-    A request announced in the last of them used to be folded into the position the
-    read is compared with, so nothing waited for its commit and the page being left
-    was returned with the evidence in hand. Which wait is the last one is counted on
-    a tab that stays put, so the fixture follows the code instead of naming a call.
+    The click's navigation commits after the page line gave up on it, so the
+    observation waits for that commit, then for the new document to get ready: the
+    one wait before the read that does hand control back to the event loop. The new
+    page asks for another document in that time. That request used to be folded into
+    the position the read is compared with, so nothing waited for its commit and the
+    page being left a second time was returned with the evidence in hand.
     """
-    still, page = _clicked()
-    await _settled_observation.settled_observation(page, "click", "text")
-    last_check = still.readiness_checks
-
     tab, page = _clicked()
-    announced: list[FakeRequest] = []
-    in_flight = asyncio.Event()
+    first = tab.request(INDEX, "document")
+    second: list[FakeRequest] = []
+    redirected = asyncio.Event()
 
-    def announce() -> None:
-        announced.append(tab.request(INDEX, "document"))
-        in_flight.set()
+    def redirect() -> None:
+        second.append(tab.request(NEXT, "document"))
+        redirected.set()
 
-    tab.at_readiness_check[last_check] = announce
+    tab.while_getting_ready.append(redirect)
 
     observing = asyncio.ensure_future(
         _settled_observation.settled_observation(page, "click", "text")
     )
-    await in_flight.wait()
-    tab.respond(announced[0])
+    # The first readiness check comes once the page line has given up on the commit.
+    await tab.readiness_asked.wait()
+    tab.respond(first)
     tab.commit(INDEX)
+    await _set_or_returned(redirected, observing)
+    assert second, f"the observation returned before the new page got ready: {tab.reads}"
+    tab.respond(second[0])
+    tab.commit(NEXT)
 
-    assert await observing == _observed(INDEX)
-    assert tab.reads == [INDEX], tab.reads
+    assert await observing == _observed(NEXT)
+    assert tab.reads == [NEXT], tab.reads
 
 
 async def test_a_navigation_announced_during_the_read_is_read_again() -> None:
