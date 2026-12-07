@@ -246,8 +246,9 @@ async def until_announced(
         if not shown:
             lost += 1
             assert lost <= lost_allowed, (
-                f"{lost} attempts in a row did not show the navigation to {there}: a "
-                f"product that waits for it loses 1 seldom. The last result:\n{result}"
+                f"{lost} attempts in a row did not show the navigation to {there}, more "
+                f"than a product that waits for it was ever measured losing. The last "
+                f"result:\n{result}"
             )
             await poll_tool_or_last(
                 client,
