@@ -362,8 +362,10 @@ So a late announcement stays a deferral, and the suite is written for it: no tes
 that a navigation wins the window. `tests/test_observation_interleavings.py` holds each
 order of events as a fixture, and the browser tests repeat the action until its navigation
 is announced in time, holding every attempt, the lost ones included, to a result that
-never describes 1 page while naming another. Should the driver expose the start of a
-navigation on its public surface, this decision is up for revisiting.
+never describes 1 page while naming another. They fail on a run of lost attempts no
+waiting product was measured near (`tests/waits.py`), so a product that stopped waiting
+cannot pass on 1 lucky attempt. Should the driver expose the start of a navigation on
+its public surface, this decision is up for revisiting.
 
 ## uBlock Origin stays on
 
