@@ -102,6 +102,7 @@ _TEMPLATES: dict[str, str] = {
     ),
     "bad_selector": "invalid selector '{target}': {msg}",
     "syntax": "script is not a valid function expression: {msg}",
+    "page_function": "the page's own Function could not be read: {msg}",
     "not_function": (
         "with uids, script must be a function expression, e.g. (a, b) => a.textContent"
     ),

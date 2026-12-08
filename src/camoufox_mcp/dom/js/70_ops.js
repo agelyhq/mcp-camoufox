@@ -1,3 +1,17 @@
+// The page's own `Function`, for the function a CALLER hands to `evaluate`: it is about
+// the page's variables, which only code compiled in the page's global sees. Where this
+// bundle has a world of its own that global is reached through the Xray's waiver, read
+// here and only here, at the call that opted into the page's world: a page accessor on
+// `window.Function` then runs for the caller's script, which is about to run in the
+// page anyway, and never for a boot, a read or an action of ours. Where the driver
+// shares the page's world, `B.F` already is the page's. Measured on 159.0-beta.43 under
+// `script-src 'nonce-...'` without 'unsafe-eval': a function compiled through the waiver
+// is not refused, because the driver calls this bundle with the page's policy lifted
+// for the length of the call.
+function pageFunction() {
+  return B.ownWorld ? document.defaultView.wrappedJSObject.Function : B.F;
+}
+
 // The user's own script is the ONE thing here allowed to be asynchronous, because
 // it is not ours to constrain. The envelope is a top-level promise, which the
 // caller's serializer awaits; the Python side bounds it with a real clock.
@@ -12,9 +26,15 @@ function evalWithIds(store, a) {
     els[els.length] = el;
   }
   // `a.page` is a caller's own function, compiled in the page's world; anything else
-  // is a read of ours and stays in this one (see `pageF` in the boot table). Either
-  // way the elements are this store's, and each reaches the function as itself.
-  const Compiler = a.page === true ? B.pageF : B.F;
+  // is a read of ours and stays in this one, compiled by `B.F`, where the page has no
+  // say in what it answers. Either way the elements are this store's, and each
+  // reaches the function as itself.
+  let Compiler;
+  try {
+    Compiler = a.page === true ? pageFunction() : B.F;
+  } catch (e) {
+    return { ok: false, err: 'page_function', msg: String((e && e.message) || e) };
+  }
   let fn;
   try {
     fn = new Compiler('return (' + a.src + ')')();
