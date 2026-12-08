@@ -12,13 +12,13 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from tests.helpers import PROFILE, evaluate, open_page
-from tests.probes import (
-    INTERCEPTOR_EVENTS,
-    arm_probes,
-    probe_server,
-    probes_after_the_leak_window,
-    probes_when,
+from tests.helpers import open_page
+from tests.probes import probe_server
+from tests.realm_probes import (
+    SELFTEST_EVENT,
+    page_runs,
+    page_tally_after_the_leak_window,
+    swap_until_answered,
 )
 
 if TYPE_CHECKING:
@@ -50,65 +50,80 @@ def _attribute_hits(accept: object) -> list[str]:
     ]
 
 
-LOG_STRING_JS = "(() => { console.log('plain string'); return 1; })()"
-LOG_NODE_JS = "(() => { console.log(document.body); return 1; })()"
-
-
 @pytest.fixture
 def mcp_server(data_dir: Path, monkeypatch: pytest.MonkeyPatch) -> FastMCP:
     return probe_server(monkeypatch, data_dir)
 
 
-async def test_node_valued_console_argument_forces_the_driver_injected_script(
+async def test_a_page_logged_node_leaves_the_page_one_branded_event(
     client: Client, flask_server: str
 ) -> None:
-    """Page script that logs a DOM node makes the driver instantiate its injected script.
+    """A page that logs a DOM node gets the driver's injected script, 1 event of it.
 
-    When page code logs a DOM node, the Firefox driver builds an element handle for that
-    argument inside its own console handler (coreBundle.js:43478 ``_onConsole`` -> :42843
+    When page code logs a node, the Firefox driver builds an element handle for that
+    argument inside its own console handler (coreBundle.js:43472 ``_onConsole`` -> :42843
     ``createHandle3`` -> :16039 the ``ElementHandle`` constructor), and the constructor
-    evaluates the driver's injected script into the world the node lives in, which
-    installs its branded listener set on window. The handles are built while calling
-    ``addConsoleMessage`` (:19925), which only afterwards checks whether anyone
-    subscribed, so dropping this server's console capture changes nothing. There is no
-    supported client-side switch for it.
+    evaluates the driver's injected script, which adds its branded listener set to
+    window and builds a ``MutationObserver``. The handles are built while calling
+    ``addConsoleMessage``, which only afterwards checks whether anyone subscribed, so
+    dropping this server's console capture changes nothing, and there is no supported
+    client-side switch for it.
 
-    Logging a string on the same page is the control, so neither half of this can pass by
-    accident. If the node case ever stops leaking, this test fails: that is the signal to
-    tighten the invariant in CLAUDE.md and the wording in docs/anti-bot.md.
+    Up to the 152 build that script ran in the page's own realm, where a page hooking
+    ``addEventListener`` read the whole set: 13 listeners and 1 observer. On the 159
+    build the driver evaluates in an isolated world (juggler ``FrameTree.js``
+    ``_createIsolatedContext``), and this pins both halves of what that changed, as the
+    page itself tallies them:
+
+    * the page's own hooks see none of the script: no listener, no observer;
+    * the script is still built on the same trigger, and it still writes to the page.
+      Its listeners sit on the real window, and it answers a new root element by
+      dispatching its branded event there (``_setupGlobalListenersRemovalDetection``),
+      which any listener the page registered receives. So a page still detects the
+      driver in 3 lines: log a node, swap the root, listen.
+
+    Each half has its control on the same page: the page first feeds every instrument
+    itself, a logged string builds nothing, and a root swap before the node is logged
+    dispatches nothing. The script is built some time after the log, with nothing on the
+    page to wait for, so the swap is repeated until it is answered: exactly 1 event
+    then says both that the script exists and that 1 swap gets 1 event.
+
+    If the page-realm half ever fails, isolation regressed. If no swap is answered, the
+    branded event stopped reaching the page: that is the signal to tighten the invariant
+    in CLAUDE.md and the wording in docs/anti-bot.md.
     """
-    await open_page(client, f"{flask_server}/probe")
-    await arm_probes(client)
+    await open_page(client, f"{flask_server}/realm-probe")
+    baseline = await page_runs(client, "selftest", 1)
+    assert baseline["listeners"] == [SELFTEST_EVENT], baseline
+    assert (baseline["mo"], baseline["checks"]) == (1, 1), baseline
 
-    assert await evaluate(client, PROFILE, LOG_STRING_JS) == "1"
-    control = await probes_after_the_leak_window(client)
-    assert control["listeners"] == [], f"a string argument leaked: {control['listeners']}"
-    assert control["mo"] == 0
+    await page_runs(client, "string", 2)
+    await page_runs(client, "swap", 3)
+    page = await page_tally_after_the_leak_window(client)
+    assert page["swaps"] == 1, page
+    assert page["checks"] == 1, f"a root swap alone dispatched the branded event: {page}"
+    assert (page["listeners"], page["mo"]) == ([SELFTEST_EVENT], 1), page
 
-    assert await evaluate(client, PROFILE, LOG_NODE_JS) == "1"
-    probes = await probes_when(
-        client,
-        lambda p: (
-            any("__playwright_global_listeners_check__" in t for t in p["listeners"])
-            and all(t in p["listeners"] for t in INTERCEPTOR_EVENTS)
-            and p["mo"] == 1
-        ),
+    await page_runs(client, "node", 4)
+    answered = await swap_until_answered(client, first_step=5, checks=2)
+    assert answered["checks"] == 2, (
+        "the page no longer receives the driver's branded event after logging a node "
+        f"and swapping its root: tighten the invariant and the docs. Got {answered}"
     )
-    assert any("__playwright_global_listeners_check__" in t for t in probes["listeners"]), (
-        "the driver no longer instantiates its injected script for a node-valued "
-        f"console argument: tighten the invariant and the docs. Got {probes['listeners']}"
+    page = await page_tally_after_the_leak_window(client)
+    assert page["checks"] == 2, f"1 root swap was answered by more than 1 event: {page}"
+    assert (page["listeners"], page["mo"]) == ([SELFTEST_EVENT], 1), (
+        f"the driver's injected script is visible from the page's realm again: {page}"
     )
-    assert all(t in probes["listeners"] for t in INTERCEPTOR_EVENTS), probes["listeners"]
-    assert probes["mo"] == 1, probes["mo"]
 
 
 def test_nothing_under_src_subscribes_to_the_file_chooser() -> None:
     """The one driver event this server refuses on purpose, kept refused by reading the source.
 
     A ``filechooser`` subscription makes the driver build an element handle for the
-    input behind the dialog, and that constructor instantiates the injected script in
-    the page's main world: the same footprint the test above pins for a logged node,
-    paid on every chooser a site opens. The decision is recorded in docs/decisions.md;
+    input behind the dialog, and that constructor instantiates the injected script: the
+    same footprint the test above pins for a logged node, branded event included, paid
+    on every chooser a site opens. The decision is recorded in docs/decisions.md;
     this walks every module's AST for the event name so a listener cannot come back
     under any spelling of ``page.on(...)``, and a comment naming the event is not a hit.
     """
