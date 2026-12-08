@@ -2,7 +2,8 @@
 // (`elidedValue`, 30_walk.js): this record is handed to the model AND kept verbatim as
 // the telemetry `result`, which redaction never rewrites. The rule is restated rather
 // than shared because a read script is compiled by the Function constructor and runs in
-// the page's global scope, where the bundle's own declarations are not in scope.
+// a global scope (the driver's own world from the 159 build, the page's before it),
+// where the bundle's own declarations are not in scope.
 // The marker is length-preserving, so the field still says how much it holds, and
 // `elided` says it was applied here: the vault-mark pass in reads.py must not elide the
 // marker a second time and report ITS length.

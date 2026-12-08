@@ -11,6 +11,7 @@ if TYPE_CHECKING:
     from fastmcp import FastMCP
 
     from camoufox_mcp.dom import RegistryPage
+    from camoufox_mcp.sessions import Page
     from camoufox_mcp.tools._base import ToolDeps
 
 _VALID_CONDITIONS = ("load", "selector", "network_idle", "predicate")
@@ -18,6 +19,8 @@ _VALID_CONDITIONS = ("load", "selector", "network_idle", "predicate")
 # Both values this tool reports come from a caller-supplied expression, so they answer
 # to the caps `evaluate` answers to: uncapped, an innerHTML return is unbounded, and a
 # node comes back as the raw "ref: <Node>" marker instead of the refusal it deserves.
+# They are evaluated where `evaluate` evaluates too, in the page's own world: a predicate
+# such as `window.__appReady === true` reads a variable only that world holds.
 
 
 def register(mcp: FastMCP, deps: ToolDeps) -> None:
@@ -60,7 +63,7 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             base = f"Condition met: {condition}"
 
         if return_expression:
-            returned = await page.evaluate(return_expression)
+            returned = await page.evaluate_in_page(return_expression)
             base += f" => {render_capped(returned, max_chars, DEFAULT_MAX_ITEMS)}"
         return base
 
@@ -75,14 +78,12 @@ async def _wait_selector(page: RegistryPage, selector: str | None, timeout: int)
     return f"Condition met: selector ({selector})"
 
 
-async def _wait_predicate(
-    page: RegistryPage, expression: str | None, timeout: int, max_chars: int
-) -> str:
+async def _wait_predicate(page: Page, expression: str | None, timeout: int, max_chars: int) -> str:
     if not expression:
         raise ValueError("condition 'predicate' requires a non-empty expression")
 
     async def probe() -> Any:
-        return await page.evaluate(expression)
+        return await page.evaluate_in_page(expression)
 
     try:
         await poll_until(probe, bool, deadline=timeout / 1000)

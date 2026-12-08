@@ -8,7 +8,10 @@
 // Named, so the boundary is a fact rather than a promise: the Map/WeakMap/WeakRef/Set
 // table primitives and the map iterator, the query, geometry, style and scroll entry
 // points, the numeric helpers (parseInt, parseFloat, Math.min, Math.max), the promise
-// primitives the evaluate envelope is built from, the anchor pathname getter, the 7
+// primitives the evaluate envelope is built from, the `Reflect.apply` that calls a
+// function inside it and the 4 helpers that look a caller's result over
+// (XPCNativeWrapper, Array.isArray, Object.keys, ArrayBuffer.isView), the anchor
+// pathname getter, the 7
 // accessors the markup read serialises a document with (querySelector,
 // documentElement, cloneNode, remove, outerHTML, innerText, textContent), and the
 // event, file, transfer, selection and range constructors the action ops use. No file
@@ -27,13 +30,25 @@
 // boundary as it stands; this comment states it rather than rounding it up to
 // completeness.
 //
-// What NO capture can cover: a page that patches a built-in BEFORE our first evaluate.
-// Our JS runs in the page's own realm, and there is no realm reachable from the client
-// where it would not. That limit is stated in docs/anti-bot.md rather than hidden.
+// What NO capture can cover, where the driver shares the page's world (browser builds
+// up to 152): a page that patches a built-in BEFORE our first evaluate. From the 159
+// build the driver evaluates this bundle in a world of its own, a sandbox over the
+// page's window seen through Xray vision. `window` is then that world's global, every
+// built-in below is that world's, and a page's patch, early or late, is not on them:
+// the table becomes a second line instead of the only one.
 //
 // Nothing here is written to the document, to `window`, or as a symbol.
 const B = (() => {
   const w = window;
+  // The page's own global. In a world of the driver's, the document's view is the
+  // page's window behind an Xray and `w` is not it: the Xray's waiver is then the 1
+  // way to the page's own JavaScript. It is taken for exactly 1 thing, `pageF` below.
+  // Where the driver shares the page's world the view IS `w`, and nothing is waived.
+  // Measured on 159.0-beta.43 under `script-src 'nonce-...'` without 'unsafe-eval': a
+  // function compiled through the waiver is not refused, because the driver calls
+  // this bundle with the page's policy lifted for the length of the call.
+  const view = document.defaultView;
+  const page = view && view !== w && view.wrappedJSObject ? view.wrappedJSObject : w;
   // One accessor, taken off the first prototype that owns it. `innerText` sits on
   // HTMLElement in this engine and on Element in the current specification, and a
   // descriptor read that came back undefined here would throw during boot and take
@@ -56,6 +71,23 @@ const B = (() => {
     WeakRef: w.WeakRef,
     Set: w.Set,
     F: w.Function,
+    // The page's own Function, for the function a CALLER hands to `evaluate`: it is
+    // about the page's variables, which only code compiled in the page's global sees.
+    // A read of ours is compiled by `F`, where the page has no say in what it answers.
+    pageF: page.Function,
+    // Whether this bundle has a world of its own, apart from the page's.
+    ownWorld: page !== w,
+    // Ours, so the arguments are read here and cross to the page 1 by 1: the page's
+    // own `apply` would be handed an array of this world, which it may not open
+    // ("Permission denied to access property length", measured).
+    apply: w.Reflect.apply,
+    // The engine's own view of an object of the page's, which is what tells a DOM
+    // object from a plain one whatever the page did to its prototypes. Defined only
+    // where this bundle has a world of its own, and read only there.
+    xray: typeof XPCNativeWrapper === 'function' ? XPCNativeWrapper : null,
+    isArray: w.Array.isArray,
+    keys: w.Object.keys,
+    isView: w.ArrayBuffer.isView,
     mapGet: mapProto.get,
     mapSet: mapProto.set,
     mapDel: mapProto.delete,

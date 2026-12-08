@@ -10,7 +10,7 @@ import asyncio
 import json
 import os
 import re
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
@@ -19,6 +19,8 @@ if TYPE_CHECKING:
 
     from fastmcp import Client, FastMCP
     from fastmcp.client.client import CallToolResult
+
+    from camoufox_mcp.tools._base import ToolDeps
 
 PROFILE = "test"
 
@@ -134,6 +136,35 @@ def server_for(monkeypatch: pytest.MonkeyPatch, data_dir: Path, **env: str) -> F
     from camoufox_mcp.config import ServerConfig
 
     return build_server(ServerConfig.from_env())
+
+
+def deps_for(monkeypatch: pytest.MonkeyPatch, data_dir: Path, **env: str) -> ToolDeps:
+    """The dependencies :func:`server_for` would build, kept for the test to reach.
+
+    Pass them to ``build_server(deps.config, deps)``: the server then runs on the very
+    :class:`SessionManager` the test holds, which is what
+    :func:`evaluate_in_driver_world` needs.
+    """
+    isolate_camoufox_env(monkeypatch, data_dir, **env)
+
+    from camoufox_mcp.bootstrap import build_deps
+    from camoufox_mcp.config import ServerConfig
+
+    return build_deps(ServerConfig.from_env())
+
+
+async def evaluate_in_driver_world(deps: ToolDeps, expression: str) -> Any:
+    """Run ``expression`` in the world this server's own DOM code runs in, on PROFILE.
+
+    A test that instruments the element store (wraps a built-in before ``00_boot.js``
+    captures it, counts the calls it makes) has to install the wrapper where the store
+    runs. The ``evaluate`` tool cannot reach there on a build that evaluates in a world
+    of its own (159 and later): it addresses the page's world, which never sees a call
+    the store makes, by design. On an older build both are the page's world.
+    """
+    session = deps.sessions.get(PROFILE)
+    assert session is not None, "open a page on PROFILE before instrumenting it"
+    return await session.active_page.evaluate(expression)
 
 
 def find_uid(snapshot: str, label: str) -> str | None:

@@ -12,10 +12,24 @@ import re
 import time
 from typing import TYPE_CHECKING
 
-from tests.helpers import PROFILE, call_within, evaluate, text_content, tool_text
+import pytest
+
+from tests.helpers import (
+    PROFILE,
+    call_within,
+    deps_for,
+    evaluate,
+    evaluate_in_driver_world,
+    text_content,
+    tool_text,
+)
 
 if TYPE_CHECKING:
-    from fastmcp import Client
+    from pathlib import Path
+
+    from fastmcp import Client, FastMCP
+
+    from camoufox_mcp.tools._base import ToolDeps
 
 # Guardrails, not measurements: only a call that never comes back reaches them.
 _MATCHES_AT_ONCE_GUARDRAIL_S = 20.0
@@ -23,7 +37,9 @@ _PASS_GUARDRAIL_S = 60.0
 
 # One query pass per selector branch, and the click below carries 2 branches. A poll
 # that burned its 5s budget at the 50ms interval would run 2 orders of magnitude more,
-# so the ceiling separates the 2 outcomes without touching a clock.
+# so the ceiling separates the 2 outcomes without touching a clock. The counter is
+# installed and read where the store runs (`evaluate_in_driver_world`): a wrapper on the
+# page's own prototype never sees a pass on a build that isolates the store (159).
 _MAX_PASSES = 8
 _COUNT_QUERY_PASSES_JS = """
 (() => {
@@ -136,7 +152,22 @@ async def test_selector_list_matches_the_union_of_its_branches(
     assert not mismatches, "\n".join(mismatches)
 
 
-async def test_click_and_wait_for_see_every_branch(client: Client, flask_server: str) -> None:
+@pytest.fixture
+def deps(data_dir: Path, monkeypatch: pytest.MonkeyPatch) -> ToolDeps:
+    """The server's own dependencies, so a test can instrument the store's world."""
+    return deps_for(monkeypatch, data_dir)
+
+
+@pytest.fixture
+def mcp_server(deps: ToolDeps) -> FastMCP:
+    from camoufox_mcp.bootstrap import build_server
+
+    return build_server(deps.config, deps)
+
+
+async def test_click_and_wait_for_see_every_branch(
+    client: Client, flask_server: str, deps: ToolDeps
+) -> None:
     """A branch selector must act, not burn its budget while 3 elements match.
 
     "the click took under 4s" priced the runner. What decides it is the number of
@@ -148,7 +179,7 @@ async def test_click_and_wait_for_see_every_branch(client: Client, flask_server:
     await client.call_tool(
         "navigate", {"url": f"{flask_server}/selector-branches", "profile": PROFILE}
     )
-    assert await evaluate(client, PROFILE, _COUNT_QUERY_PASSES_JS) == "1"
+    assert await evaluate_in_driver_world(deps, _COUNT_QUERY_PASSES_JS) == 1
     selector = '.go:has-text("Prêt"), [role=option]:has-text("Quick fight")'
 
     waited = tool_text(
@@ -159,11 +190,11 @@ async def test_click_and_wait_for_see_every_branch(client: Client, flask_server:
     )
     assert waited.startswith("Condition met: selector"), waited
 
-    await evaluate(client, PROFILE, "window.__passes = 0")
+    await evaluate_in_driver_world(deps, "window.__passes = 0")
     clicked = await call_within(
         client, "click", {"profile": PROFILE, "selector": selector}, _MATCHES_AT_ONCE_GUARDRAIL_S
     )
-    passes = int(await evaluate(client, PROFILE, "window.__passes"))
+    passes = await evaluate_in_driver_world(deps, "window.__passes")
     # The lower bound keeps the upper one honest: a counter that never fires (a store
     # booted before the hook, a query path that stopped going through it) would read 0
     # and satisfy any ceiling.

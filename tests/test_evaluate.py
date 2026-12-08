@@ -26,6 +26,24 @@ async def test_evaluate_dom_query(client: Client, flask_server: str) -> None:
     assert "Evaluate Test" in js
 
 
+async def test_evaluate_reads_a_global_the_pages_own_script_assigned(
+    client: Client, flask_server: str
+) -> None:
+    """``window.testConfig`` is assigned by an inline script of ``/evaluate``, not by us.
+
+    Reading application state off the page (a store, a data layer, a readiness flag) is
+    what ``evaluate`` is for, and ``wait_for`` documents ``window.__appReady === true``
+    as its own example. A global this suite assigns through ``evaluate`` and reads back
+    through ``evaluate`` proves nothing about that: both calls share a world, whichever
+    world it is. Camoufox 159 moved that world away from the page's (the default
+    execution context became an isolated sandbox), and until this test existed only a
+    tracker fixture noticed.
+    """
+    await open_page(client, f"{flask_server}/evaluate")
+
+    assert await evaluate(client, PROFILE, "window.testConfig.appName") == '"MCP Test Server"'
+
+
 async def test_evaluate_data_attributes(client: Client, flask_server: str) -> None:
     await open_page(client, f"{flask_server}/evaluate")
 
@@ -219,3 +237,42 @@ async def test_evaluate_uids_unused_by_the_script(client: Client, flask_server: 
     (uid,) = await uids_for_labels(client, flask_server, "Click me")
 
     assert await evaluate_uids(client, "() => 42", [uid]) == "42"
+
+
+async def test_evaluate_invokes_a_function_declaration_in_the_page(
+    client: Client, flask_server: str
+) -> None:
+    """A bare ``function () { ... }`` is a lone function value, so it is invoked.
+
+    Both spellings, and each reads a global ``/evaluate``'s own script assigned: a
+    caller's script runs in the page's world, and the route there bypasses the wrapping
+    the driver gives a declaration, without which the page parses a statement and
+    answers "function statement requires a name".
+    """
+    await open_page(client, f"{flask_server}/evaluate")
+
+    plain = await evaluate(client, PROFILE, "function () { return window.testConfig.appName; }")
+    deferred = await evaluate(
+        client, PROFILE, "async function () { return window.testConfig.appName; }"
+    )
+
+    assert plain == '"MCP Test Server"', plain
+    assert deferred == '"MCP Test Server"', deferred
+
+
+async def test_evaluate_accepts_a_script_that_opens_with_a_declaration(
+    client: Client, flask_server: str
+) -> None:
+    """Statements have always been evaluated to their completion value, and still are.
+
+    The route to the page's world starts with a prefix, which a build that does not
+    consume it parses as a label, and a label may not be followed by a declaration. So
+    the caller's script never follows the prefix as source: it is handed to the page's
+    own ``eval`` as a string, and a script opening with ``const`` answers alike on the
+    build that knows the prefix and on the one that does not.
+    """
+    await open_page(client, f"{flask_server}/evaluate")
+
+    result = await evaluate(client, PROFILE, "const name = window.testConfig.appName; name")
+
+    assert result == '"MCP Test Server"', result

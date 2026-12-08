@@ -7,12 +7,17 @@ is the caller's business; producing them is this module's.
 
 The bundle's own rules apply to these scripts in full — no ``for...of``, no
 ``Array.prototype`` method, collect with ``out[out.length] = x`` — and for a stronger
-reason than they apply to ``js/*.js``. A read is compiled by the page's ``Function``
-constructor and runs in the page's global scope, with none of the boot-time built-in
-table in scope, so every name it touches resolves on the page at call time. That is
-more exposed than the bundle, not less: ``value.js`` decides there whether a typed
-password is elided. ``tests/test_dom_layering.py`` scans this directory with the same
-patterns it scans the bundle with.
+reason than they apply to ``js/*.js``. A read is compiled by the ``Function``
+constructor of the world the element store lives in and runs in that world's global
+scope, with none of the boot-time built-in table in scope, so every name it touches
+resolves there at call time. From the 159 build that world is the driver's own, which
+the page cannot reach; on a build whose driver shares the page's world (152 and
+before, still selectable by a pin) it is the page's, and a read is then more exposed
+than the bundle, not less: ``value.js`` decides there whether a typed password is
+elided. A read is never compiled in the page's world on purpose: only a caller's own
+function is (``evaluate_with_uids(..., in_page_world=True)``).
+``tests/test_dom_layering.py`` scans this directory with the same patterns it scans
+the bundle with.
 """
 
 from __future__ import annotations

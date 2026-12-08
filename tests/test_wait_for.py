@@ -147,3 +147,34 @@ async def test_wait_for_predicate_timeout(client: Client, flask_server: str) -> 
     # returned, which is the whole point of the diagnosis: 23.8% of real
     # wait_for(predicate) calls burned the full budget and said nothing useful.
     assert result == "Timeout: predicate stayed falsy for 1000ms; last value: false", result
+
+
+async def test_wait_for_reads_state_the_pages_own_script_owns(
+    client: Client, flask_server: str
+) -> None:
+    """``isLoading``, ``currentPage`` and ``loadMore`` belong to ``/infinite-scroll``'s script.
+
+    The documented example of a predicate is a flag the page sets
+    (``window.__appReady === true``), so both expressions have to be evaluated where the
+    page's globals live. The 159 build evaluates everything else in a world that sees the
+    DOM and none of them: there this predicate stayed ``false`` for its whole budget, and
+    no test said why because every other predicate in this module reads the DOM.
+    """
+    await client.call_tool(
+        "navigate", {"url": f"{flask_server}/infinite-scroll", "profile": PROFILE}
+    )
+
+    result = tool_text(
+        await client.call_tool(
+            "wait_for",
+            {
+                "profile": PROFILE,
+                "condition": "predicate",
+                "expression": "window.isLoading === false && window.currentPage >= 1",
+                "return_expression": "typeof window.loadMore",
+                "timeout": 15000,
+            },
+        )
+    )
+
+    assert result == 'Condition met: predicate => "function"', result

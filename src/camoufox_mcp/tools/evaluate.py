@@ -51,6 +51,10 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
         """
         session = await get_session(deps, profile)
         page = get_page(session)
+        # Both forms run the caller's script in the page's own world, where the variables
+        # it is usually about live; nothing of ours is evaluated there.
         if uids:
-            return render_capped(await evaluate_with_uids(page, script, uids), max_chars, max_items)
-        return render_capped(await page.evaluate(script), max_chars, max_items)
+            value = await evaluate_with_uids(page, script, uids, in_page_world=True)
+        else:
+            value = await page.evaluate_in_page(script)
+        return render_capped(value, max_chars, max_items)

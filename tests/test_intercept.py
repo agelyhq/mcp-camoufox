@@ -10,9 +10,13 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import pytest
+
 from tests.helpers import (
     PROFILE,
+    deps_for,
     evaluate,
+    evaluate_in_driver_world,
     extract_uid,
     open_and_snapshot,
     open_page,
@@ -22,7 +26,11 @@ from tests.helpers import (
 )
 
 if TYPE_CHECKING:
-    from fastmcp import Client
+    from pathlib import Path
+
+    from fastmcp import Client, FastMCP
+
+    from camoufox_mcp.tools._base import ToolDeps
 
 SHOW_BANNER_JS = "document.getElementById('veil').style.display = 'block'"
 # The veil comes down on the click's OWN first hit test, instead of on a timer racing
@@ -31,6 +39,8 @@ SHOW_BANNER_JS = "document.getElementById('veil').style.display = 'block'"
 # the first snapshot counts exactly the probes and can hide the veil between two of
 # them. A timer here decided the outcome by machine speed: fire before the click
 # starts probing and the retry path is never exercised, while the test still passes.
+# Installed and read where the store runs (`evaluate_in_driver_world`): a wrapper on the
+# page's own prototype never sees a probe on a build that isolates the store (159).
 HIDE_ON_FIRST_HIT_TEST_JS = """
 (() => {
   window.__blockedProbes = 0;
@@ -51,6 +61,19 @@ GHOST_BANNER_JS = (
     "(() => { const b = document.getElementById('veil'); "
     "b.style.display = 'block'; b.style.pointerEvents = 'none'; return 1; })()"
 )
+
+
+@pytest.fixture
+def deps(data_dir: Path, monkeypatch: pytest.MonkeyPatch) -> ToolDeps:
+    """The server's own dependencies, so a test can instrument the store's world."""
+    return deps_for(monkeypatch, data_dir)
+
+
+@pytest.fixture
+def mcp_server(deps: ToolDeps) -> FastMCP:
+    from camoufox_mcp.bootstrap import build_server
+
+    return build_server(deps.config, deps)
 
 
 async def _click(client: Client, uid: str) -> str:
@@ -89,7 +112,9 @@ async def test_click_succeeds_once_the_overlay_is_dismissed(
     assert "target clicked" in await text_content(client, PROFILE, "click-output")
 
 
-async def test_click_waits_out_a_disappearing_overlay(client: Client, flask_server: str) -> None:
+async def test_click_waits_out_a_disappearing_overlay(
+    client: Client, flask_server: str, deps: ToolDeps
+) -> None:
     """The poll retries interception; failing on the first probe would be wrong.
 
     The overlay is taken down by the click's own first hit test, so the click is
@@ -98,17 +123,17 @@ async def test_click_waits_out_a_disappearing_overlay(client: Client, flask_serv
     800 ms timer hoped for rather than established.
     """
     await open_page(client, f"{flask_server}/overlay")
-    assert await evaluate(client, PROFILE, HIDE_ON_FIRST_HIT_TEST_JS) == "1"
+    assert await evaluate_in_driver_world(deps, HIDE_ON_FIRST_HIT_TEST_JS) == 1
     snap = await snapshot_text(client)
     uid = extract_uid(snap, "Target")
-    assert await evaluate(client, PROFILE, "window.__blockedProbes") == "0", "the walk hit tests"
+    assert await evaluate_in_driver_world(deps, "window.__blockedProbes") == 0, "the walk hit tests"
     await evaluate(client, PROFILE, SHOW_BANNER_JS)
 
     result = await _click(client, uid)
 
     assert result.startswith("Clicked <button>"), result
     assert "target clicked" in await text_content(client, PROFILE, "click-output")
-    blocked = int(await evaluate(client, PROFILE, "window.__blockedProbes"))
+    blocked = await evaluate_in_driver_world(deps, "window.__blockedProbes")
     assert blocked == 1, (
         f"{blocked} hit test(s) met the overlay, so the click never had to wait it out: "
         "either the retry is gone, or the hit test no longer goes through "

@@ -11,25 +11,94 @@ function evalWithIds(store, a) {
     if (!el) return { ok: false, err: 'unknown', id: ids[i] };
     els[els.length] = el;
   }
+  // `a.page` is a caller's own function, compiled in the page's world; anything else
+  // is a read of ours and stays in this one (see `pageF` in the boot table). Either
+  // way the elements are this store's, and each reaches the function as itself.
+  const Compiler = a.page === true ? B.pageF : B.F;
   let fn;
   try {
-    fn = new B.F('return (' + a.src + ')')();
+    fn = new Compiler('return (' + a.src + ')')();
   } catch (e) {
     return { ok: false, err: 'syntax', msg: String((e && e.message) || e) };
   }
   if (typeof fn !== 'function') return { ok: false, err: 'not_function' };
   // Both promise primitives come from the boot table: `Promise.resolve` and
-  // `Promise.prototype.then` are as replaceable as any other global.
-  const ran = B.pthen.call(B.presolve(), () => fn.apply(null, els));
+  // `Promise.prototype.then` are as replaceable as any other global. A promise or a
+  // thenable of the page's is adopted from here, whatever the page did to `then`:
+  // measured on 159.0-beta.43 with a replacement that calls its reactions itself.
+  const ran = B.pthen.call(B.presolve(), () => B.apply(fn, null, els));
   return B.pthen.call(
     ran,
-    (value) => ({ ok: true, value: value }),
+    (value) => ({ ok: true, value: a.page === true ? serializable(value) : value }),
     (e) => ({ ok: false, err: 'script', msg: String((e && e.message) || e) })
   );
 }
 
+// The first DOM object inside `value`, in the order the driver's serializer walks
+// (array index, then own keys): its marker followed by the path to it, innermost key
+// first, or null. The value is the page's, read from this world: `B.xray` asks the
+// engine what each object is, so no prototype the page replaced has a say, and every
+// helper is the boot table's. A getter that throws is skipped, as the serializer
+// skips it.
+function domPath(value, seen) {
+  if (value === null || typeof value !== 'object') return null;
+  const native = B.xray(value);
+  if (native instanceof Window) return ['ref: <Window>'];
+  if (native instanceof Document) return ['ref: <Document>'];
+  if (native instanceof Node) return ['ref: <Node>'];
+  if (B.isView(value) || B.wmGet.call(seen, value)) return null;
+  B.wmSet.call(seen, value, true);
+  const list = B.isArray(value);
+  const keys = list ? value : B.keys(value);
+  for (let i = 0; i < keys.length; i++) {
+    let child;
+    try {
+      child = list ? value[i] : value[keys[i]];
+    } catch (e) {
+      continue;
+    }
+    const found = domPath(child, seen);
+    if (found) {
+      found[found.length] = list ? i : keys[i];
+      return found;
+    }
+  }
+  return null;
+}
+
+// What the serializer is handed in place of a result holding a DOM object: the marker,
+// where it sits, and nothing else. The driver serializes in THIS world and names a DOM
+// object (`ref: <Node>`) by an `instanceof` that an object of the page's world does not
+// pass from here: measured on 159.0-beta.43, a node a caller's function returned came
+// back as `{}`, the window as a circular structure and the document as a dump of
+// itself. A result holding none goes through untouched, and so does every result where
+// the driver shares the page's world, whose serializer already names them.
+function serializable(value) {
+  if (!B.ownWorld) return value;
+  let found;
+  try {
+    found = domPath(value, new B.WeakMap());
+  } catch (e) {
+    return value;
+  }
+  if (!found) return value;
+  let stand = found[0];
+  for (let i = 1; i < found.length; i++) {
+    const key = found[i];
+    if (typeof key !== 'number') {
+      stand = { [key]: stand };
+      continue;
+    }
+    const list = [];
+    for (let j = 0; j < key; j++) list[j] = null;
+    list[key] = stand;
+    stand = list;
+  }
+  return stand;
+}
+
 // Which of `a.ids` hold a vault secret, for the one value reader outside this bundle
-// (`reads/value.js`, compiled in the page's scope where the mark is out of reach).
+// (`reads/value.js`, compiled in a global scope where the mark is out of reach).
 function vaultFilledIds(store, a) {
   const ids = a.ids;
   const out = [];
