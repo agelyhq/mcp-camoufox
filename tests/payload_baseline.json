@@ -1,9 +1,9 @@
 {
   "measured_at": "2026-12-06",
   "tools": 27,
-  "payload_chars": 23831,
+  "payload_chars": 23821,
   "tool_description_chars": 3878,
-  "param_description_chars": 4907,
+  "param_description_chars": 4897,
   "output_schema_chars": 2860,
   "meta_chars": 621,
   "structural_chars": 11565,
@@ -70,11 +70,15 @@
     "on disk once unused. server_instruction_chars rose from 3,309 to 3,431: the",
     "close_session bullet now says unused profiles are deleted after",
     "CAMOUFOX_PROFILE_RETENTION_DAYS and that retention_days=-1 keeps a profile signed",
-    "into by hand, which replaces the promise that every profile stays on disk."
+    "into by hand, which replaces the promise that every profile stays on disk.",
+    "A second 2026-12-06 re-measure, for the move to browser 159, lowered payload_chars",
+    "from 23,831 by 10, all of it in parameter descriptions and nothing else moved:",
+    "navigate's block_trackers now says the protections are off 'for this session' where",
+    "it said 'for this profile, for good', which is what that browser made true."
   ],
   "when_the_test_fails": [
     "test_tool_payload.py fails when the live payload exceeds payload_chars * (1 +",
-    "margin), currently 25,023 chars. That headroom is about 2 average tools' worth of",
+    "margin), currently 25,012 chars. That headroom is about 2 average tools' worth of",
     "text, so it absorbs a genuine feature and refuses silent drift. The surface",
     "reached 38,843 chars precisely because nothing measured it.",
     "There are exactly 2 correct responses.",
