@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}Slow Keys Test{% endblock %}
+{% block content %}
+<h1>Slow Keys Test</h1>
+<p>
+  This field takes its time over every key: its keydown handler stays busy for longer
+  than a browser waits before it repeats a key that is still held down. A key whose
+  release only follows once the page is done with the press would be typed again.
+</p>
+<label for="slow">Slow field</label>
+<input type="text" id="slow" name="slow">
+{% endblock %}
+{% block extra_js %}
+<script>
+  // Longer than the 500 ms after which the browser repeats a held key.
+  const BUSY_MS = 700;
+  const field = document.getElementById('slow');
+  // Published on <html>, where a test reads it without taking part in the count.
+  const tally = { keydowns: 0, repeats: 0, keyups: 0, shortest_busy_ms: null };
+  const publish = () => document.documentElement.setAttribute('data-keys', JSON.stringify(tally));
+  field.addEventListener('keydown', (event) => {
+    tally.keydowns++;
+    if (event.repeat) {
+      tally.repeats++;
+      publish();
+      return;
+    }
+    const started = performance.now();
+    while (performance.now() - started < BUSY_MS) { /* busy on purpose */ }
+    const busy = Math.round(performance.now() - started);
+    tally.shortest_busy_ms = tally.shortest_busy_ms === null ? busy : Math.min(tally.shortest_busy_ms, busy);
+    publish();
+  });
+  field.addEventListener('keyup', () => { tally.keyups++; publish(); });
+  publish();
+</script>
+{% endblock %}

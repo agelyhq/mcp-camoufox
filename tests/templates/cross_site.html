@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Cross-Site Cookie Test{% endblock %}
+{% block content %}
+<h1>Cross-Site Cookie Test</h1>
+{% if pixel %}
+<p>
+  This page pulls an image from a second site, which answers with a cookie. Whether that
+  cookie lands in the second site's own jar or in a partition keyed to this page is what
+  Firefox's cookie behaviour decides.
+</p>
+<img src="{{ pixel }}" alt="cross-site pixel" width="1" height="1">
+{% else %}
+<p>What the top-level request to this site carried:</p>
+<p id="cross-site-jar">{{ jar }}</p>
+{% endif %}
+{% endblock %}

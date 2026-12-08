@@ -5,8 +5,8 @@
 <p>
   This page requests <code>/fbevents.js</code> as a real <code>&lt;script src&gt;</code>, so
   uBlock Origin sees a request of type <code>script</code> and can block it. The script sets
-  <code>window.__tracker_loaded</code>, which is the page-level evidence that it did not
-  merely arrive but ran.
+  <code>data-tracker-ran</code> on <code>&lt;html&gt;</code>, which is the page-level
+  evidence that it did not merely arrive but ran.
 </p>
 <script src="/fbevents.js"></script>
 {% endblock %}

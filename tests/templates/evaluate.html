@@ -46,5 +46,8 @@
     features: ["click", "fill", "evaluate", "scroll"]
   };
   window._counter = 0;
+  // Not a property of window: only a script evaluated in this page's own global scope
+  // resolves it, which is what tells that scope from any other view of the page.
+  const pageScopeOnly = "declared by the page";
 </script>
 {% endblock %}

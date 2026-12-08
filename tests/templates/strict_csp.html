@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Strict CSP Test</title>
+</head>
+<body>
+  <h1>Strict CSP Test</h1>
+  <p>
+    This page is served under <code>script-src 'nonce-...'</code> with no
+    <code>'unsafe-eval'</code>: the browser refuses every script the page did not sign,
+    and refuses the page's own <code>eval</code> and <code>Function</code>.
+  </p>
+  <button id="signed" type="button">Signed button</button>
+  <script nonce="{{ nonce }}">
+    // The page's own state, in the 2 places a caller's script reads it from.
+    window.policyState = { ready: true };
+    const policyScopeOnly = "declared under the policy";
+    // The control: the page asks for what its policy forbids and publishes the answer
+    // in the DOM, so a test knows the policy is in force before it concludes anything.
+    const refused = (attempt) => {
+      try { attempt(); return "allowed"; } catch (e) { return "refused"; }
+    };
+    const root = document.documentElement;
+    root.setAttribute("data-own-eval", refused(() => (0, eval)("1")));
+    root.setAttribute("data-own-function", refused(() => new Function("return 1")()));
+  </script>
+</body>
+</html>
