@@ -3,9 +3,10 @@
 Every key is bound to the field that passed the gate and to a page the item matches:
 focus moved by a hostile handler, an <iframe> taking focus, a one-time-code widget
 advancing to its next box, a URL changed before or during typing. Each is a refusal, and
-nothing lands outside the checked field. An exception raised while typing never carries
-what was typed, and a GET form never shows the secret through the network tools. Real
-Camoufox and Flask, a fake ``bw`` and keyring.
+nothing lands outside the checked field. A getter the focus check reads, replaced to
+throw with what was typed, gets nothing out, whether or not the check ever reaches it,
+and a GET form never shows the secret through the network tools. Real Camoufox and
+Flask, a fake ``bw`` and keyring.
 """
 
 from __future__ import annotations
@@ -40,6 +41,21 @@ HOSTILE_ID = make_id(601)
 HOSTILE_PASSWORD = "zq7-Pw-5kRt9Hx"
 FOCUS_LEFT = "refused: focus left the field while typing"
 FIELD_LENGTHS = "[pw.value.length, document.getElementById('decoy').value.length]"
+TYPING_FAILED = "Error: CredentialError: typing the credential failed: ValueError"
+# What /hostile?mode=throw says of its own trap, in the DOM: "armed", then "sprung".
+TRAP_STATE = "document.documentElement.getAttribute('data-trap')"
+# The trap throws once the field holds 3 characters, so a sprung one stopped typing there.
+TRAP_THRESHOLD = 3
+# How many characters each box of the one-time-code widget holds.
+BOX_LENGTHS = (
+    "(() => { const out = []; const boxes = document.querySelectorAll('.box');"
+    " for (let i = 0; i < boxes.length; i++) out.push(boxes[i].value.length);"
+    " return out; })()"
+)
+# How long /hostile?mode=slowboxes kept the last key in its handler, as it measured it,
+# against how long the browser lets a key stay down before repeating it.
+WIDGET_BUSY_MS = "Number(document.documentElement.getAttribute('data-busy-ms'))"
+REPEAT_DELAY_MS = 500
 
 
 @pytest.fixture
@@ -107,13 +123,7 @@ async def test_a_code_never_spills_into_the_next_box_of_an_otp_widget(
     async with Client(world.server(monkeypatch, data_dir)) as client:
         await goto_and_find(client, f"{flask_server}/hostile?mode=boxes", "test", "Digit 0")
         result = await _fill(client, "totp", "#box0")
-        lengths = await evaluate(
-            client,
-            "test",
-            "(() => { const out = []; const boxes = document.querySelectorAll('.box');"
-            " for (let i = 0; i < boxes.length; i++) out.push(boxes[i].value.length);"
-            " return out; })()",
-        )
+        lengths = await evaluate(client, "test", BOX_LENGTHS)
         snapshot = await snapshot_text(client, "test")
 
     assert result == FOCUS_LEFT, result
@@ -123,6 +133,28 @@ async def test_a_code_never_spills_into_the_next_box_of_an_otp_widget(
     assert "<redacted 1 chars>" in digit_lines[0], digit_lines
     assert all("value=" not in line for line in digit_lines[1:]), digit_lines
     assert LOGIN_TOTP_CODE[0] + LOGIN_TOTP_CODE[1] not in snapshot
+
+
+async def test_a_key_the_widget_is_slow_to_handle_is_not_repeated_into_the_next_box(
+    world: CredentialWorld, monkeypatch: pytest.MonkeyPatch, data_dir: Path, flask_server: str
+) -> None:
+    """The browser repeats a key held 500 ms, and a repeat follows focus unchecked.
+
+    The same widget, on a page whose keydown handler keeps each key longer than that.
+    With the driver's own press, whose release waits for the page, the first digit was
+    typed again into the box focus had advanced to, with no check in between (measured
+    on 159.0-beta.43 with a bare driver: 8 presses of 8 repeated). The page says how
+    long it kept the key, so the claim is not made on a widget that was fast after all.
+    """
+    async with Client(world.server(monkeypatch, data_dir)) as client:
+        await goto_and_find(client, f"{flask_server}/hostile?mode=slowboxes", "test", "Digit 0")
+        result = await _fill(client, "totp", "#box0")
+        lengths = await evaluate(client, "test", BOX_LENGTHS)
+        busy_ms = await evaluate(client, "test", WIDGET_BUSY_MS)
+
+    assert json.loads(busy_ms) >= REPEAT_DELAY_MS, f"the widget kept its key {busy_ms} ms"
+    assert result == FOCUS_LEFT, result
+    assert json.loads(lengths) == [1, 0, 0, 0, 0, 0], lengths
 
 
 async def test_a_url_change_before_or_while_typing_is_refused(
@@ -162,15 +194,29 @@ async def test_a_url_change_before_or_while_typing_is_refused(
     assert json.loads(during_lengths) == [1, 0], during_lengths
 
 
-async def test_an_error_raised_while_typing_never_carries_the_typed_value(
+async def test_a_trap_on_the_focus_check_never_gets_the_typed_value_out(
     world: CredentialWorld, monkeypatch: pytest.MonkeyPatch, data_dir: Path, flask_server: str
 ) -> None:
-    """The page replaces a getter the focus check reads, to throw with the field's content."""
+    """The page replaces a getter the focus check reads, to throw with the field's content.
+
+    The check runs in the driver's own world, which Camoufox keeps out of the page's
+    reach: the trap stays armed and the field is filled. On a build whose driver shares
+    the page's world (152.0.4-beta.28) the trap is sprung, and typing stops there on an
+    error naming its type alone. The page says which of the 2 happened, so neither is
+    assumed, and in both nothing it threw reaches the result or the log.
+    """
     async with Client(world.server(monkeypatch, data_dir)) as client:
         await goto_and_find(client, f"{flask_server}/hostile?mode=throw", "test", "Decoy")
         result = await _fill(client, "password", "#pw")
+        trap = json.loads(await evaluate(client, "test", TRAP_STATE))
+        lengths = await evaluate(client, "test", FIELD_LENGTHS)
 
-    assert result == "Error: CredentialError: typing the credential failed: ValueError", result
+    outcomes = {
+        "armed": ("ok", [len(HOSTILE_PASSWORD), 0]),
+        "sprung": (TYPING_FAILED, [TRAP_THRESHOLD, 0]),
+    }
+    assert trap in outcomes, trap
+    assert (result, json.loads(lengths)) == outcomes[trap], (trap, result, lengths)
     log = (data_dir / "logs" / "test.jsonl").read_text(encoding="utf-8")
     for channel in (result, log):
         assert "leak:" not in channel
