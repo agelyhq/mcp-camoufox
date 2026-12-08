@@ -76,15 +76,41 @@ def isolate_camoufox_env(monkeypatch: pytest.MonkeyPatch, data_dir: Path, **over
     names, e.g. ``CAMOUFOX_HEADLESS="virtual"``), and finally deletes the optional
     vars no override set, so the host environment never leaks.
 
-    ``CAMOUFOX_HEADLESS`` is the one inherited var kept on purpose: it defaults to
+    ``CAMOUFOX_HEADLESS`` is 1 of the 3 inherited vars kept on purpose: it defaults to
     ``"true"`` so a bare run is deterministic and display-less, but an ambient value is
     honoured so the whole suite can be run under ``CAMOUFOX_HEADLESS=virtual`` (the
     recommended invisible Linux mode). Hard-setting it made that run a no-op that looked
     like coverage. A test whose assertion depends on a specific mode must pass it as an
     override rather than rely on the default.
+
+    ``CAMOUFOX_BUNDLED_ADDONS`` and ``CAMOUFOX_ADDON_URLS`` are the others, and their
+    defaults here are NOT the product's: the suite's browsers hold no extension at all
+    unless a test asks for one, neither Camoufox's bundled uBlock Origin nor the cookie
+    banner blocker this server installs. The browser starts its extensions without
+    waiting for them, so each acts on a page in its own time. The cookie one adds a class
+    to the root element: measured on 159.0-beta.43 under load, 2 ``get_html`` reads of 1
+    static page, made after ``navigate`` returned, differed by ``class=" idc0_343"`` on
+    ``<html>``, which that extension's own script sets. It is also downloaded from the
+    network into each test's own data dir, by a suite that otherwise runs offline. uBlock
+    Origin suspends every request of a tab while it loads its filter lists, at each
+    launch, and the browser installs it without waiting for it: the first navigation of
+    a fresh browser slips through and whatever the page asks for next is held. Measured
+    on 159.0-beta.43 with a bare driver and a tab fetching every 100 ms, on 16 cores
+    under a load average of 57 to 74: the hold began 1 to 17 s after the launch returned
+    and lasted 24 and 33 s on a new profile, 10 and 12 s on a relaunched one; no request
+    was held without the extension. A suite that launches a browser per test and asserts
+    on its second request would then be timing that extension, which is what failed here
+    under that load: a second ``navigate`` out of its 30 s and a fetch out of a 15 s
+    poll. So the hold is left to the tests that are about the extension
+    (:mod:`tests.test_block_trackers`, the control arm of :mod:`tests.test_no_markers`),
+    which ask for it by name and wait for it by appearance.
+    ``CAMOUFOX_BUNDLED_ADDONS=true make test`` runs everything with it, and an ambient
+    ``CAMOUFOX_ADDON_URLS`` with whatever it names.
     """
     env = {
         "CAMOUFOX_HEADLESS": os.environ.get("CAMOUFOX_HEADLESS") or "true",
+        "CAMOUFOX_BUNDLED_ADDONS": os.environ.get("CAMOUFOX_BUNDLED_ADDONS") or "false",
+        "CAMOUFOX_ADDON_URLS": os.environ.get("CAMOUFOX_ADDON_URLS", ""),
         "CAMOUFOX_AUTO_UPDATE": "false",
         "CAMOUFOX_DATA_DIR": str(data_dir),
         **overrides,
