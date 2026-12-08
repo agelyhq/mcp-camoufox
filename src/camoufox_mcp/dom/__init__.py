@@ -28,6 +28,7 @@ from camoufox_mcp.dom.identity import (
     resolve,
     scroll_uid,
 )
+from camoufox_mcp.dom.keys import tap_key
 from camoufox_mcp.dom.markup import MARKUP_MODES, read_markup
 from camoufox_mcp.dom.page_protocol import ActionablePage, EvaluatablePage, RegistryPage
 from camoufox_mcp.dom.pointer import click_point, unconfirmed_click_note
@@ -68,6 +69,7 @@ __all__ = [
     "scroll_uid",
     "set_files",
     "stale_uid",
+    "tap_key",
     "unconfirmed_click_note",
     "vault_filled",
 ]

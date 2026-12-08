@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 from camoufox_mcp.dom.errors import FocusLostError, raise_for
 from camoufox_mcp.dom.guarded_typing import FOCUS_LOST, type_guarded
 from camoufox_mcp.dom.identity import element_call, resolve
+from camoufox_mcp.dom.keys import tap_key, type_text
 from camoufox_mcp.dom.pointer import click_point, unconfirmed_click_note
 
 if TYPE_CHECKING:
@@ -192,8 +193,8 @@ async def _type_into(request: _Fill) -> str:
         await type_guarded(page, uid, value, first_key, request.url_ok)
         return _filled(str(info.get("tag", "?")), value)
     if first_key is not None:
-        await page.raw.keyboard.press(first_key)
-    await page.raw.keyboard.type(value)
+        await tap_key(page.raw.keyboard, first_key)
+    await type_text(page.raw.keyboard, value)
     return _filled(str(info.get("tag", "?")), value)
 
 
