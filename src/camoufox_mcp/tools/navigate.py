@@ -50,7 +50,7 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             viewport_height: Pixels.
             locale: e.g. "en-US".
             block_trackers: Default true. false turns uBlock Origin and Firefox tracking
-                protection off for this session.
+                protection off for this session (for good on a browser 152 pin).
             headless: "true" (invisible), "false" (a real window, needs a desktop GL
                 stack) or "virtual" (invisible via Xvfb, Linux only).
             keep_alive: true exempts this profile from the idle close.

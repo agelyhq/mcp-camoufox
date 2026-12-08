@@ -237,7 +237,9 @@ def _parse_browser_version(raw: str | None) -> str | None:
     Unset means :data:`DEFAULT_BROWSER_VERSION`: the pin is the default, because a
     server that silently follows the newest Firefox is a server whose Playwright
     bound is a guess. Set another ``<version>-<build>`` (see ``camoufox list``) to run
-    a different build, or ``latest``/empty to let Camoufox chase the newest release.
+    a different build, or ``latest``/empty (``None``) to follow the newest build published
+    for the platform, which the updater resolves and every launch then names
+    (``updater.builds.launch_build``).
     Ignored when ``CAMOUFOX_BINARY`` names an executable outright.
     """
     if raw is None:

@@ -9,10 +9,9 @@ child re-derives its :class:`ServerConfig` from the environment the parent copie
 
 The child does not decide which build is ACTIVE, but it does write that config key:
 camoufox's ``install_versioned`` calls ``set_active`` on every build it installs (and on
-an already-installed one when nothing is active yet), and its updater activates what it
-fetches. Unpinned, that activation stands, and is the point. Pinned, it is transient:
-the parent re-asserts the pin (:mod:`.builds`) after every browser fetch, before any
-launch, so the child's write is overridden rather than trusted.
+an already-installed one when nothing is active yet). That write is transient: the
+parent re-asserts the build launches select (:mod:`.builds`) after every browser fetch,
+before any launch, so the child's write is overridden rather than trusted.
 """
 
 from __future__ import annotations
@@ -28,37 +27,49 @@ from camoufox_mcp.updater.errors import BrowserSetupError
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from camoufox.pkgman import AvailableVersion
+
 FetchAsset = Literal["browser", "geoip"]
 FETCH_ASSETS: tuple[str, ...] = get_args(FetchAsset)
 USAGE_EXIT_STATUS = 2
 
 
 def fetch_browser(version: str | None) -> None:
-    """Install ``version`` if it is absent, or chase the newest release when ``None``.
+    """Install ``version`` if it is absent, or the newest offered build when ``None``.
 
     A pin is a promise not to move: once the build is on disk this never contacts
-    GitHub. Unpinned, camoufox's own updater decides, and it activates what it installs.
+    GitHub. Unpinned (``latest``) means the newest build published for this platform,
+    chosen here and installed by name. camoufox's own updater is not used for it: from
+    0.5.9 it keeps to the build the library was released with (``browser-pin.json``,
+    158.0.1-beta.41), older than this server's default pin, so ``latest`` would have
+    moved a profile 159 opened onto a build that refuses it.
     """
     purge_legacy_layout()
-    if version is None:
-        from camoufox.__main__ import CamoufoxUpdate
-
-        # i_know_what_im_doing skips a click.confirm() prompt on a prerelease, which
-        # would read stdin: the null device here, and a hang in any process holding
-        # the MCP transport.
-        CamoufoxUpdate().update(i_know_what_im_doing=True)
+    if version is not None and installed_build(version) is not None:
         return
-    if installed_build(version) is None:
-        install_build(version)
+    install_build(version)
 
 
-def install_build(version: str) -> None:
+def install_build(version: str | None) -> None:
+    """Install ``version``, or the newest offered build when ``None``, unless on disk."""
     from camoufox.pkgman import CamoufoxFetcher, list_available_versions
 
-    for candidate in list_available_versions(include_prerelease=True):
+    offered = list_available_versions(include_prerelease=True)
+    candidate = _newest(offered) if version is None else _named(offered, version)
+    if installed_build(candidate.version.full_string) is None:
+        CamoufoxFetcher(selected_version=candidate).install()
+
+
+def _newest(offered: list[AvailableVersion]) -> AvailableVersion:
+    if not offered:
+        raise BrowserSetupError("no Camoufox browser build is offered for this platform")
+    return max(offered, key=lambda candidate: candidate.version)
+
+
+def _named(offered: list[AvailableVersion], version: str) -> AvailableVersion:
+    for candidate in offered:
         if candidate.version.full_string == version:
-            CamoufoxFetcher(selected_version=candidate).install()
-            return
+            return candidate
     raise BrowserSetupError(
         f"Camoufox browser build {version!r} is not offered for this platform. "
         "Run `camoufox sync && camoufox list` to see the available builds, then set "

@@ -171,21 +171,27 @@ def test_camoufox_update_entrypoints_resolve() -> None:
     updating instead of raising. ``download_mmdb`` already moved once, from
     ``camoufox.locale`` to ``camoufox.geolocation``, between 0.4 and 0.5.
     """
-    from camoufox.__main__ import CamoufoxUpdate
+    from camoufox.addons import DefaultAddons, get_addon_path
     from camoufox.geolocation import download_mmdb
-    from camoufox.multiversion import get_active_path, list_installed, set_active
-    from camoufox.pkgman import CamoufoxFetcher, Version, camoufox_path, list_available_versions
+    from camoufox.multiversion import list_installed, set_active
+    from camoufox.pkgman import (
+        CamoufoxFetcher,
+        Version,
+        camoufox_path,
+        launch_path,
+        list_available_versions,
+    )
 
+    assert list(DefaultAddons), "camoufox names no default addon any more"
     for symbol in (
-        CamoufoxUpdate,
+        get_addon_path,
         download_mmdb,
-        get_active_path,
         list_installed,
         set_active,
         CamoufoxFetcher,
         camoufox_path,
+        launch_path,
         list_available_versions,
-        Version.from_path,
         Version.is_supported,
     ):
         assert callable(symbol)

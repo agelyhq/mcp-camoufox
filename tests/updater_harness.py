@@ -69,14 +69,19 @@ def pinned_install(data_dir: Path, *, is_active: bool) -> Any:
     fails on a download it was built to forbid. Upstream joins its 2 fields with the
     first hyphen (``Version.full_string``), so that is where the pin is split.
     """
+    return install_of(data_dir, DEFAULT_BROWSER_VERSION, is_active=is_active)
+
+
+def install_of(data_dir: Path, spec: str, *, is_active: bool = False) -> Any:
+    """A stand-in install of build ``spec`` (``<version>-<build>``), as :func:`pinned_install`."""
     from camoufox.multiversion import InstalledVersion
     from camoufox.pkgman import Version
 
-    version, _, build = DEFAULT_BROWSER_VERSION.partition("-")
+    version, _, build = spec.partition("-")
     return InstalledVersion(
         repo_name="pinned",
         version=Version(build=build, version=version),
-        path=data_dir / "browsers" / "pinned" / DEFAULT_BROWSER_VERSION,
+        path=data_dir / "browsers" / "pinned" / spec,
         is_active=is_active,
     )
 
@@ -88,21 +93,26 @@ def only_install_is(monkeypatch: pytest.MonkeyPatch, installed: Any) -> list[str
     replaced, so ``binary_present``, ``installed_build`` and ``activate`` all run for
     real, and no test rewrites the shared camoufox config on the developer's machine.
     """
-    from camoufox import multiversion
-
-    activated: list[str] = []
-    make_installed(monkeypatch, installed)
-    monkeypatch.setattr(multiversion, "set_active", activated.append)
-    return activated
+    return installs_are(monkeypatch, installed)
 
 
-def make_installed(monkeypatch: pytest.MonkeyPatch, installed: Any) -> None:
-    """Make the install list report ``installed`` (``None``: nothing) from now on.
+def make_installed(monkeypatch: pytest.MonkeyPatch, *installed: Any) -> None:
+    """Make the install list report ``installed`` (``None`` or nothing: empty) from now on.
 
     What a fetch child leaves behind, seen from the parent: only the listing changes,
     so an ``activated`` list handed out earlier keeps recording.
     """
     from camoufox import multiversion
 
-    listing = [] if installed is None else [installed]
+    listing = [build for build in installed if build is not None]
     monkeypatch.setattr(multiversion, "list_installed", lambda: listing)
+
+
+def installs_are(monkeypatch: pytest.MonkeyPatch, *installed: Any) -> list[str]:
+    """:func:`only_install_is` for several builds at once; returns what gets activated."""
+    from camoufox import multiversion
+
+    activated: list[str] = []
+    make_installed(monkeypatch, *installed)
+    monkeypatch.setattr(multiversion, "set_active", activated.append)
+    return activated

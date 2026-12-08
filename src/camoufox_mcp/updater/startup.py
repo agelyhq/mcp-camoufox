@@ -2,9 +2,10 @@
 
 The parent side of auto-update. Every network fetch goes through a ``fetch`` callable,
 :func:`fetch_in_child` unless a caller supplies its own, so nothing here prints, blocks
-on a socket, or touches the process streams. The policy is unchanged: a cold install is
-the only blocking step, the refresh is fail-open, non-blocking and throttled by a 24h
-stamp that only a completed refresh writes.
+on a socket, or touches the process streams. A cold install is the only blocking step,
+and only when no older build can stand in for the pin; the refresh is fail-open,
+non-blocking and throttled by a 24h stamp that only a completed refresh writes, except
+while the configured build is missing, when every start retries it.
 """
 
 from __future__ import annotations
@@ -16,7 +17,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from camoufox_mcp.config import BROWSER_VERSION_LATEST
-from camoufox_mcp.updater.builds import activate, binary_present
+from camoufox_mcp.updater.builds import (
+    activate,
+    binary_present,
+    fallback_build,
+    launch_build,
+    missing_bundled_addons,
+)
 from camoufox_mcp.updater.child import fetch_in_child
 from camoufox_mcp.updater.errors import BrowserSetupError
 
@@ -31,17 +38,44 @@ STAMP_NAME = ".update_check"
 
 
 async def ensure_browser_present(config: ServerConfig, fetch: Fetcher = fetch_in_child) -> None:
-    """Guarantee the configured Camoufox build exists, blocking only on a cold install.
+    """Make a launchable build present (:func:`_ensure_build`), then say what it lacks."""
+    await _ensure_build(config, fetch)
+    _warn_missing_addons(config)
+
+
+def _warn_missing_addons(config: ServerConfig) -> None:
+    missing = missing_bundled_addons(config)
+    if missing:
+        logger.warning(
+            "Camoufox build %s ships no bundled addon at %s: every session launches "
+            "without uBlock Origin although CAMOUFOX_BUNDLED_ADDONS is on, and on it "
+            "block_trackers=false is kept in the profile for good. Pin a build from 159 "
+            "on to have both back.",
+            launch_build(config),
+            ", ".join(missing),
+        )
+
+
+async def _ensure_build(config: ServerConfig, fetch: Fetcher) -> None:
+    """Guarantee a launchable Camoufox build exists, blocking only on a cold install.
 
     This is on the startup critical path, so it never performs the (slow, network)
-    version check: if the build is already on disk it only re-asserts the pin (see
-    :func:`_reassert_pin`, local and cheap) and returns. Only the very first install
-    (when the pinned build is absent) blocks, on the fetch child, until it has exited.
-    Honors ``CAMOUFOX_AUTO_UPDATE=false`` (then a missing build is a hard error).
+    version check: if the build is already on disk it only re-asserts it (see
+    :func:`_reassert_pin`, local and cheap) and returns. A pin that is absent while an
+    older supported build is installed does not block either: the start runs on that
+    build (:func:`~camoufox_mcp.updater.builds.launch_build`) and the refresh fetches
+    the pin. Raising the pin otherwise turned every existing install's first start
+    after an upgrade into a blocking download of more than 1 GB, answered before the
+    MCP ``initialize``: a client's startup timeout killed it, and the next start began
+    again from 0, while the build it ran the day before sat on disk. Only a start with
+    nothing to stand in blocks, on the fetch child, until it has exited. Honors
+    ``CAMOUFOX_AUTO_UPDATE=false`` (then a missing build is a hard error).
     """
     _require_configured_binary(config)
     if binary_present(config):
         _reassert_pin(config)
+        return
+    if config.auto_update and _start_on_fallback(config):
         return
     if not config.auto_update:
         raise BrowserSetupError(
@@ -58,6 +92,24 @@ async def ensure_browser_present(config: ServerConfig, fetch: Fetcher = fetch_in
     _reassert_pin(config)
     if await _fetch_geoip(config, fetch):
         write_update_stamp(config)
+
+
+def _start_on_fallback(config: ServerConfig) -> bool:
+    """Start on an older installed build while the pin downloads; whether one stood in."""
+    if config.browser_version is None:
+        return False
+    fallback = fallback_build(config.browser_version)
+    if fallback is None:
+        return False
+    logger.warning(
+        "Camoufox build %s is not installed; starting on the installed build %s while %s "
+        "downloads in the background. Sessions launched once it has landed use it.",
+        config.browser_version,
+        fallback,
+        config.browser_version,
+    )
+    _reassert_pin(config)
+    return True
 
 
 def _require_configured_binary(config: ServerConfig) -> None:
@@ -103,7 +155,7 @@ async def _fetch_geoip(config: ServerConfig, fetch: Fetcher) -> bool:
 
 
 def _reassert_pin(config: ServerConfig) -> None:
-    """Make the pinned build the ACTIVE install, on every start, off the update throttle.
+    """Make the build launches select the ACTIVE install, on every start, off the throttle.
 
     Camoufox derives the spoofed Firefox version and the asset paths it reads from the
     *active* install, not from the binary a launch selects, so a pinned build that is
@@ -112,19 +164,22 @@ def _reassert_pin(config: ServerConfig) -> None:
     sit behind the 24h network throttle: a machine whose active install drifted would
     otherwise spoof the wrong version for a full day.
 
+    That build is :func:`~camoufox_mcp.updater.builds.launch_build`'s: the pin, the
+    older build standing in for it while it downloads, or unpinned the newest installed.
     Skipped when ``CAMOUFOX_BINARY`` names an executable outright (the pin is ignored in
-    that mode) or when no build is pinned. Fail-open: a machine that cannot rewrite the
-    key still has a usable browser, and refusing to start is the worse outcome.
+    that mode). Fail-open: a machine that cannot rewrite the key still has a usable
+    browser, and refusing to start is the worse outcome.
     """
-    if config.camoufox_binary or not config.browser_version:
+    build = launch_build(config)
+    if build is None:
         return
     try:
-        activate(config.browser_version)
+        activate(build)
     except Exception as exc:
         logger.warning(
-            "Could not activate the pinned Camoufox build %s; the spoofed Firefox version "
+            "Could not activate the Camoufox build %s; the spoofed Firefox version "
             "may not match the browser that launches: %s",
-            config.browser_version,
+            build,
             exc,
         )
 
@@ -136,12 +191,15 @@ def schedule_refresh(
 
     Throttled to at most once per :data:`CHECK_INTERVAL_S` (a timestamp file records the
     last successful check), so concurrent server starts don't each pay the version
-    check. The refresh runs off the startup critical path, so the server is ready
-    immediately; the caller owns the returned task and cancels it on shutdown, which
-    terminates the fetch child. With a build pinned, only the GeoIP database is ever
-    refreshed.
+    check, except while the configured build is missing: the start then runs on an
+    older one, and the throttle must not park the pin's download for a day. The refresh
+    runs off the startup critical path, so the server is ready immediately; the caller
+    owns the returned task and cancels it on shutdown, which terminates the fetch child.
+    With a build pinned and installed, only the GeoIP database is ever refreshed.
     """
-    if not config.auto_update or not _is_due(config):
+    if not config.auto_update:
+        return None
+    if binary_present(config) and not _is_due(config):
         return None
     return asyncio.create_task(_refresh(config, fetch))
 
