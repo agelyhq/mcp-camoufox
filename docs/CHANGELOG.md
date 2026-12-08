@@ -6,6 +6,129 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+**The default browser moves from Firefox 152 to Firefox 159, and a profile only moves
+forward.** Firefox upgrades a profile's data the first time a newer build opens it, and the
+older build then refuses to start on it: "This profile was last used with a newer version
+of this application. Please create a new profile." (measured: 152.0.4-beta.28 on a profile
+159.0-beta.43 had opened). So a profile this release has launched cannot go back to an
+earlier release of this server, nor to `CAMOUFOX_BROWSER_VERSION=152.0.4-beta.28`: its
+logins stay with the new browser. Upgrade every server sharing a data dir together, since
+one left on the old release can no longer open what an upgraded one launched.
+
+### Changed
+
+- **The default Camoufox build is `159.0-beta.43`** (was `152.0.4-beta.28`), driven by the
+  `camoufox` launcher 0.5.9 (was 0.5.4), Playwright unchanged at 1.60 (#36).
+  `pyproject.toml` now requires `camoufox[geoip]>=0.5.9,<0.6`: the floor moved with the pin
+  because the launcher decides more than the launch. 0.5.9 reads the bundled uBlock Origin
+  from the build's own `addons/UBO` and hands `firefox_user_prefs` to the build's
+  `camoufox.cfg`, and 0.5.4 did neither. `camoufox` 0.5.9 declares `playwright<1.63`; the
+  bound here stays `<1.61`, the only version the pinned build was validated on.
+- **`evaluate` and `wait_for` still read the page's own JavaScript, by a new route.**
+  Browser 159 evaluates what the driver sends in a world of its own, a sandbox over the
+  page's window: there a global the page defined reads `undefined` without an error, a
+  top-level `const` is a ReferenceError, and `wait_for`'s own example
+  (`window.__appReady === true`) never turns true. Everything this server runs for itself
+  stays in that world, where the page cannot reach it. A caller's script is sent to the
+  page's world instead, so what a caller gets is what it got on browser 152:
+  - `evaluate` without uids and both `wait_for` expressions go through Camoufox's `mw:`
+    prefix, which every launch now enables (`main_world_eval`, nothing evaluated in the
+    page until a script asks). The prefix is not sent bare: on a page that replaced
+    `Promise.prototype.then`, as zone.js does on every Angular site, it returned an async
+    script's serialized wrapper instead of its value and a rejection as no error
+    (measured). `sessions/page_world.py` awaits the value itself.
+  - `evaluate` with uids compiles the caller's function with the page's own `Function`,
+    through the Xray waiver, so the 2 forms share `window`. A result holding a DOM node,
+    the document or the window is still refused with the path to it.
+  - A page's Content-Security-Policy binds neither route: measured under
+    `script-src 'nonce-...'` without `'unsafe-eval'`, with the page itself refused both
+    `eval` and `Function`.
+
+  What a page sees of this server shrank: a built-in or a DOM accessor it replaced is no
+  longer called by the snapshot walk, the element reads or the focus check of a vault
+  fill, whether it replaced it before or after our first script. What it sees of a
+  caller's script is unchanged, since that script runs in the page. In the code,
+  `Page.evaluate` is now for this server's own scripts only; a caller's goes through
+  `Page.evaluate_in_page` or `evaluate_with_uids(..., in_page_world=True)`.
+- **A key the page is slow to handle is typed once.** Browser 159 repeats a key that stays
+  down, as an operating system does: 500 ms after the press, then about every 30 ms, until
+  the release. The driver's own press sends the release only once the page has handled the
+  press, so a keydown the page took longer than that over, a slow handler or a busy
+  machine, arrived twice. Measured with a handler busy for 700 ms: `fill` typed `ab` as
+  `aabb`, and a vault fill into a one-time-code widget typed its first digit again into the
+  next box, past the check that binds each key to its field. `fill`, `fill_form`,
+  `press_key` and `fill_credential` now send each key's release together with its press
+  (`dom/keys.py`): the browser forgets the held key the moment the release arrives and
+  still delivers the 2 in order, so the page sees 1 keydown and 1 keyup.
+  `tests/test_key_repeat.py` pins it on a page that keeps every key 700 ms and reads the
+  source to keep `keyboard.press` and `keyboard.type` out;
+  `tests/test_credentials_hostile.py` pins the widget. The 2 halves are still 2 driver
+  calls, so a stall of more than 500 ms between them still lets the browser repeat a key.
+  Observed once, on a machine with its swap nearly full and a load average above 60: 1
+  character of a vault fill came out 5 times in the same field.
+- **uBlock Origin's hold on a tab's requests now catches a session's first calls.** While
+  it loads its filter lists, at every launch, the bundled extension suspends every request
+  of every tab, and the browser installs it without waiting for it. That is true of both
+  browsers; on 159 it begins soon enough after the launch to catch what follows a
+  session's first `navigate`, which browser 152 let through: the tests that click a link
+  right after a first `navigate` passed on 152, failed on each run on 159 with the
+  extension, and pass without it. A `navigate` still loading when the hold begins absorbs
+  the wait; a page that had already finished loading is caught afterwards, and for the
+  length of the hold a click that navigates returns without its `[page]` line (and
+  `observe` describes the page it left), a fetch shows in no listing, and another
+  `navigate` waits or runs out of its 30 s. Held requests are released, never dropped.
+  Measured with a bare driver, no code of ours, and a tab fetching every 100 ms, on a
+  16-core machine under a load average of 57 to 74: on 159 the hold began 1 to 17 s after
+  the launch returned and lasted 24 and 33 s on a new profile, 10 and 12 s on a relaunched
+  one; on 152 it began 7 and 79 s after and lasted 19 and 31 s; nothing was held without
+  the extension, and an idle machine was not measured. Nothing in the client says when the
+  hold ends: the driver announces a request only once extensions have released it.
+  `block_trackers=false` for 1 session, or `CAMOUFOX_BUNDLED_ADDONS=false` for the server,
+  removes the extension and the hold.
+- **`block_trackers=false` lasts for the session, no longer for the profile's life.** Browser
+  159 applies the 7 preferences at startup onto Firefox's default branch (`CAMOU_PREFS_<n>`,
+  read by its own `camoufox.cfg`), where browser 152 received them over Juggler onto the user
+  branch and wrote them into `prefs.js`. Measured on 159.0-beta.43: `prefs.js` names none of
+  them after a clean shutdown, and 1 profile launched with the flag then without lets a
+  cross-site cookie into its site's own jar the first time and partitions it again the
+  second. A profile browser 152 already launched this way keeps them off: they are in its
+  `prefs.js`, and nothing clears a user value. The uBlock Origin exclusion is unchanged,
+  still per launch; Camoufox now reads that addon from `<build>/addons/UBO`. `navigate`'s
+  `block_trackers` description says "for this session" where it said "for this profile, for
+  good"; `tests/payload_baseline.json` re-measured (-10 payload chars).
+- **The driver's injected script no longer shows in the page's realm, and still leaves 1
+  event there** (#22). When a page logs a DOM node, the driver builds its injected script,
+  as before. On browser 152 a page hooking `addEventListener` and `MutationObserver` read
+  the whole of it; on 159 the same hooks, installed by the page before anything else,
+  count nothing. What remains: once the script exists, replacing the root element makes it
+  dispatch `__playwright_global_listeners_check__` on the real `window`, exactly once, and
+  a listener of the page's receives it; the same swap before the node is logged delivers
+  nothing. `tests/test_driver_footprint.py` pins both halves from a page that tallies its
+  own realm, and the refusal to subscribe to `filechooser` stands for the same event.
+- The suite launches its browsers without any extension unless a test asks for one
+  (`tests/helpers.py:isolate_camoufox_env`): neither the bundled uBlock Origin nor the
+  cookie banner blocker of `CAMOUFOX_ADDON_URLS`. `CAMOUFOX_BUNDLED_ADDONS=true make test`
+  runs everything with the first, an ambient `CAMOUFOX_ADDON_URLS` with what it names.
+  With the hold above, a suite that launches a browser per test and asserts on its second
+  request was timing uBlock Origin: under the load measured, a second `navigate` ran out
+  of its 30 s and a fetch out of a 15 s poll. The cookie extension acts on a page in its
+  own time too: 2 `get_html` reads of 1 static page, after `navigate` returned, differed
+  by the class it adds to `<html>`. It was also downloaded into each test's data dir, by
+  a suite meant to run offline. `tests/test_block_trackers.py` and the control arm of
+  `tests/test_no_markers.py` ask for uBlock Origin by name.
+- **The tests of an action that navigates no longer have to win a race** (#37). On a
+  busy machine 5 of 160 runs of 1 observed click returned the page being left, and in
+  each of the 6 such results that were timed the request for the new page arrived after
+  the result was built, from 1 ms to 2 s after: the documented deferral, which 5 tests
+  asserted as a defect. They now repeat the action until the browser announces its
+  navigation in time, fail on a run of lost attempts no waiting product was measured
+  near, and hold every attempt to a result that never describes 1 page while naming
+  another. Each order of events is a fixture in `tests/test_observation_interleavings.py`,
+  whose scripted tab hands control back to the event loop only where the driver does.
+  `docs/decisions.md`, "No wait for a navigation the browser has not announced", records
+  the measurements and why the window stays where it is, and `docs/tools.md` states the
+  limit under `observe`.
+
 ### Fixed
 
 - **An observed action could read through a second navigation it already knew about.**
@@ -21,21 +144,6 @@ All notable changes to this project are documented here. The format follows
   3 s added a second line for the same page, under `(title unavailable: the page did not
   answer)`. A result that already names the page gets no second line, and its title is
   no longer read at all.
-
-### Changed
-
-- **The tests of an action that navigates no longer have to win a race** (#37). On a
-  busy machine 5 of 160 runs of 1 observed click returned the page being left, and in
-  each of the 6 such results that were timed the request for the new page arrived after
-  the result was built, from 1 ms to 2 s after: the documented deferral, which 5 tests
-  asserted as a defect. They now repeat the action until the browser announces its
-  navigation in time, fail on a run of lost attempts no waiting product was measured
-  near, and hold every attempt to a result that never describes 1 page while naming
-  another. Each order of events is a fixture in `tests/test_observation_interleavings.py`,
-  whose scripted tab hands control back to the event loop only where the driver does.
-  `docs/decisions.md`, "No wait for a navigation the browser has not announced", records
-  the measurements and why the window stays where it is, and `docs/tools.md` states the
-  limit under `observe`.
 
 ## [0.7.0] - 2026-12-06
 

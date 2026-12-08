@@ -120,20 +120,39 @@ that always came back empty would certify every browser as clean.
 
 ### The limits, stated rather than glossed over
 
-**A page that patches a built-in before our first script runs does see us.** Our JavaScript
-executes in the page's own realm, and there is no realm reachable from the client where it
-would not. A page hooking `window.eval` reads our source verbatim, which is why no file in
-that source names this project: what it reads looks like ordinary DOM code. The boot-time
-capture defeats patches installed after us, not before us.
+**A page no longer sees our own scripts. It does see yours.** From the 159 build the
+browser evaluates what the driver sends in a world of its own, a sandbox over the page's
+window that reads the DOM through the engine's own wrappers. Everything this server runs
+for itself lives there: the element store, the snapshot walk, the focus check of a vault
+fill. A page that replaced a built-in or a DOM accessor is not called by any of it, whether
+it did so before or after our first script: measured with a page that replaces
+`Document.prototype.activeElement` to throw before a vault fill starts, the trap is never
+sprung (`tests/test_credentials_hostile.py`).
+
+A script you pass to `evaluate` or `wait_for` is the opposite case, on purpose. It is about
+the page's own state (`window.appState`, a readiness flag), which only the page's world
+holds, so that is where it runs, as it always did. The page can observe it like any script
+of its own: a hooked `eval` reads its text, a patched prototype counts its calls. What you
+run there is yours to keep quiet.
+
+Up to the 152 build there was only 1 world. Our JavaScript executed in the page's own
+realm, a page hooking `window.eval` read our source verbatim, and the boot-time capture
+defeated patches installed after us, not before us. A pinned 152 build still behaves that
+way, which is why the capture stays and why no file in that source names this project.
 
 **Logging a DOM node to the console materialises the driver's injected script.** If page
 code runs `console.log(document.body)`, the driver builds a handle for the console
-argument in order to preview it, and that handle instantiates its injected script in the
-page's realm, which installs listeners a page can then read. This is a property of the
-driver, not of this server, and it happens whether or not anything subscribes to console
-messages. We could only avoid it by dropping console capture entirely, which would remove a
-capability with 302 real calls behind it. It is pinned by a test so that a future driver
-release closing the hole does not go unnoticed.
+argument in order to preview it, and that handle instantiates its injected script. On the
+159 build the script lives in the driver's isolated world, so a page hooking
+`addEventListener` or `MutationObserver` no longer sees it being installed, which it did up
+to the 152 build. 1 trace still reaches the page: when the root element is replaced, the
+script dispatches `__playwright_global_listeners_check__` on `window`, and a page listening
+for that name receives it. So a page can still tell in 3 lines: log a node, swap the root,
+listen. This is a property of the driver, not of this server, and it happens whether or not
+anything subscribes to console messages. We could only avoid it by dropping console capture
+entirely, which would remove a capability with 302 real calls behind it. Both halves are
+pinned by a test, so that a release closing the hole, or reopening the old one, does not go
+unnoticed.
 
 **File uploads produce untrusted events.** Attaching a file without marking the target is
 only possible through a synthetic `DataTransfer`, so the resulting `input` and `change`

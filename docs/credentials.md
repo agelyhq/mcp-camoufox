@@ -281,10 +281,22 @@ period. It answers:
   few fixed phrases and never quoted. A fill is refused before typing unless its target is
   the kind of field the value belongs in. Every exception raised while typing is replaced
   by one that names only its type (a timeout by a fixed message, the stale-uid string kept
-  as is): a page can throw from a getter our check reads, with part of the field in the
-  message, and no substring test for the whole value would find a part.
+  as is): where the driver shares the page's world (browser 152 and before), a page can
+  throw from a getter our check reads, with part of the field in the message, and no
+  substring test for the whole value would find a part. From browser 159 the check runs in
+  a world the page's getters are not part of, so that trap is never sprung; the
+  replacement stays, as the line behind it.
 - **Keys bound to the field.** Every key is preceded by a check that the field holds focus
-  and the URL matches the item, so no key is sent once focus or the page moved.
+  and the URL matches the item, so no key is sent once focus or the page moved. A key is
+  also 1 keydown and never more: browser 159 repeats a key that stays down 500 ms, as an
+  operating system does, and a repeat goes wherever focus is by then, with no check before
+  it. So each key's release is sent together with its press (`dom/keys.py`): measured with
+  a one-time-code widget that takes 700 ms over a key, the first digit was typed again into
+  the next box until it was. The 2 halves are still 2 driver calls, so a stall of more than
+  500 ms between them would still let the browser repeat the key. Observed once, on a
+  machine with its swap nearly full (13 of 15 GB) and a load average above 60: 1 character
+  of a vault fill came out 5 times in the same field. Where the stall happened was not
+  measured.
 - **Marks, never values.** A field `fill_credential` typed into is marked in the page's
   element store (the mark, not the value), so `snapshot`, `find`, `observe` and
   `get_element(prop='value')` render it as `<redacted N chars>` whatever its type: a TOTP

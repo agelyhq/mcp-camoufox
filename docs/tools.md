@@ -42,9 +42,10 @@ to the action's result. That is one round trip instead of two.
 off everything that can block a tracker request — Camoufox's bundled uBlock Origin,
 Firefox's tracking protection and its cross-site cookie partitioning — so analytics and
 pixel requests go through; SafeBrowsing is off in every Camoufox launch either way, so that
-browser warns you about nothing. Only the uBlock Origin part is per launch: the Firefox
-preferences are written into the profile and stay off for good, so give this a profile
-name of its own.
+browser warns you about nothing. Both parts last for that session only: close the profile
+and its next launch has every protection back, unless it passes false again. One exception,
+a profile first launched this way by a release that shipped browser 152: that browser wrote
+the Firefox preferences into the profile, and they stay off there for good.
 
 ## 📑 Tabs
 
@@ -120,6 +121,10 @@ prefixes are refused only at the start of a selector, so `[role="button"]` and
 There is deliberately no `screenshot` mode, because `screenshot` is the only tool
 allowed to return an image.
 
+An action that navigates appends a `[page] title | url` line to its result. The line is
+evidence when it is there and proves nothing when it is not: a navigation that has not
+started by the time the action returns is reported on the next call instead.
+
 When the action navigates, the observation waits for the new page and describes it. That
 holds for a navigation the browser announces within a short window after the action. One
 it announces later (a handler that navigates after a delay, a browser slowed down by a
@@ -127,11 +132,37 @@ busy machine) is not in the observation, which then describes the page as it was
 next call reports the move. Why the window is not longer is in
 [decisions.md](decisions.md).
 
+The seconds after a browser starts are the usual case. The bundled uBlock Origin holds
+every request of a tab while it loads its filter lists, at each launch, and the browser
+installs it without waiting for it, so the hold begins some time after the launch. A
+`navigate` still loading at that moment absorbs the wait and returns once its sub-resources
+are served. A page that had already finished loading (a local dev server, a static page) is
+caught afterwards: for the length of the hold a click that navigates comes back without the
+line, a fetch the page starts shows in no listing, and another `navigate` waits its turn or
+runs out of its 30 s. Held requests are released, never dropped, so the same call succeeds
+once the hold is over. Measured on browser 159.0-beta.43 with a tab fetching every 100 ms,
+on a 16-core machine under heavy load (load average 57 to 74): the hold began 1 to 17 s
+after the launch returned and lasted 24 and 33 s on a new profile, 10 and 12 s on a
+relaunched one; nothing was held without the extension, and an idle machine was not
+measured. `block_trackers=false` for 1 session, or `CAMOUFOX_BUNDLED_ADDONS=false` for the
+server, removes the extension and the hold with it.
+
+The extensions this server installs (`CAMOUFOX_ADDON_URLS`, by default a cookie banner
+blocker) start the same way, so what one does to a page can land after `navigate` has
+returned: measured on 159.0-beta.43, 2 `get_html` reads of 1 static page differed by the
+class the cookie extension adds to `<html>`.
+
 ## 📜 Scripting
 
 | Tool | Key parameters | What it does |
 |---|---|---|
 | `evaluate` | `profile, script, uids?, max_chars?, max_items?` | Runs JavaScript in the page and returns the JSON-serialised result. `uids` passes resolved elements into the script as arguments, so it does not have to re-find by selector something you already hold. Output is capped by default: `max_chars` on a string, `max_items` on an array, cut at the element boundary so the result still parses. |
+
+A script runs in the page's own JavaScript world, so it reads what the page's scripts
+defined (`window.appState`, a data layer, a readiness flag), and so do the 2 expressions of
+`wait_for`, and so does a script given `uids`, which receives the page's own elements.
+Everything this server runs for itself lives in a separate world the page cannot reach.
+The page can see, and answer for, whatever a script of yours does there.
 
 ## 🌐 Network
 
