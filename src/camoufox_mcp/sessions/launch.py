@@ -16,6 +16,9 @@ IS_LINUX = sys.platform.startswith("linux")
 # and the `addons` list this server passes is only appended to that. `exclude_addons` is the
 # single way out, which is why `CAMOUFOX_BUNDLED_ADDONS=false` exists: a browser holding an
 # extension writes to pages on its own, and the marker suite measures OUR footprint only.
+# camoufox 0.5.9 reads the addon from `<build>/addons/<name>` beside the binary, where 0.5.4
+# read a folder shared by every build. The exclusion is still by enum member, and both
+# levers were re-measured on 159.0-beta.43 by the browser's own extension records.
 
 # Humanised cursor movement is opt-in (``CAMOUFOX_HUMANIZE``, off by default): with it
 # on, Firefox intermittently stops answering the Juggler protocol part-way through a
@@ -33,43 +36,41 @@ IS_LINUX = sys.platform.startswith("linux")
 # Every protection that can block or neuter a tracker request, turned off. Sent ONLY when
 # a session is created with ``block_trackers=False``.
 #
-# Measured against camoufox 0.4.11 / Firefox 152.0.4-beta.28 by diffing the profile's
-# ``prefs.js`` after a clean shutdown against a launch that sent nothing: Firefox drops a
-# user value equal to the default, so a key that survives is a key that changed something,
-# and a control key that exists in no build proved that absence means "already at that
-# value" rather than "no such pref". The first 4 bite. The last 3 are already false before we
-# send them, but not from the same source: ``privacy.trackingprotection.enabled`` is turned off
-# by camoufox's own ``camoufox.cfg`` (line 762), while ``.socialtracking.enabled`` and
-# ``.emailtracking.enabled`` appear nowhere in that file and are inert on Firefox's own defaults
-# in this build. All 3 are kept anyway, and the second pair is the weaker guarantee of the two:
-# a vendor config line changes when the vendor changes it, a Firefox default can flip on any
-# Firefox upgrade. Sending them makes the value this server's rather than someone else's.
+# How they arrive decides how long they last, and it changed with the browser. Measured on
+# camoufox 0.5.9 / Firefox 159.0-beta.43: the launcher hands ``firefox_user_prefs`` to the
+# build twice. First as ``CAMOU_PREFS_<n>`` environment variables, which the build's own
+# ``camoufox.cfg`` applies at STARTUP onto the DEFAULT branch; then through Juggler's
+# ``Browser.enable`` onto the user branch, where Firefox drops a user value equal to the
+# default. Nothing reaches ``prefs.js``: after a clean shutdown the profile names none of
+# these 7 keys, with the flag or without. The flag is therefore PER LAUNCH. Measured on 1
+# profile launched with ``block_trackers=False`` and then without: a cross-site cookie
+# reached its site's own jar the first time and was partitioned again the second.
 #
-# ``privacy.partition.network_state`` is deliberately absent, and must not be re-added from
-# the ``camoufox.cfg`` line that sets it: no code in this build reads that name. ``libxul``
-# holds no NUL-terminated copy of it (only the longer ``.connection_with_proxy``), and an
-# int fed to it through ``user.js`` survives into ``prefs.js`` exactly like an invented
-# name, where every real pref rejects the wrong type. Sending it guarantees nothing; the
-# cross-site identity claim is carried entirely by ``network.cookie.cookieBehavior=0``,
-# which camoufox.cfg defaults to 4, not 0. Worse, an untyped name takes the type of its
-# first setter, and a disagreement with camoufox.cfg's ``defaultPref`` aborts startup:
-# measured, a bool there and an int on the user branch never launches the browser at all.
+# That replaces what 152.0.4-beta.28 did under camoufox 0.4.11: Juggler alone, on the user
+# branch, so Firefox wrote the 4 keys that differed from its defaults into ``prefs.js`` and
+# the profile kept its protections off for good. A profile such a build already wrote them
+# into still carries them, since nothing here clears a user value.
 #
-# ``browser.contentblocking.category`` is deliberately absent: it is a string
-# ("standard"/"strict"/"custom"), and the machinery that would clear these prefs runs at
-# ``browser-first-window-ready``, BEFORE Playwright's Juggler transport delivers
-# ``firefox_user_prefs`` at ``Browser.enable``. Measured on a profile whose ``prefs.js``
-# already said "standard": all 4 biting prefs survived and the category rewrote itself to
-# "custom". SafeBrowsing is absent for a simpler reason: ``camoufox.cfg`` already disables all
-# 5 of its ``.enabled`` toggles on every launch — ``blockedURIs``, ``downloads``, ``passwords``,
-# ``malware`` and ``phishing``, lines 659-663 — and blanks a 6th key,
-# ``browser.safebrowsing.provider.mozilla.updateURL``, at line 604, so there is nothing left for
-# us to turn off.
+# With ``prefs.js`` empty, the effect is read as behaviour (tests/test_block_trackers.py):
+# ``network.cookie.cookieBehavior=0`` against the build's default, which is Firefox's own 5
+# now that ``camoufox.cfg`` no longer sets 4. The other 6 keys rest on the 152 measurement
+# and were not re-measured one by one. ``camoufox.cfg`` names no tracking-protection pref
+# any more, so each is whatever Firefox defaults to in this build, and a Firefox default can
+# flip on any upgrade: sending them makes the value this server's rather than someone else's.
 #
-# Consequence documented, not fixed here: Juggler sets these on the USER branch of a
-# persistent profile, so Firefox writes them to ``prefs.js`` at shutdown and they SURVIVE
-# later launches that send nothing. A profile created with ``block_trackers=False`` keeps
-# Firefox's protections off for good; only the uBlock Origin exclusion is per-launch.
+# ``privacy.partition.network_state`` is deliberately absent: no code reads that name.
+# ``libxul`` holds no NUL-terminated copy of it (only the longer ``.connection_with_proxy``),
+# re-checked on the 159 build, whose ``camoufox.cfg`` stopped setting it. On 152 an int fed
+# to it survived into ``prefs.js`` exactly like an invented name, where every real pref
+# rejects the wrong type. Sending it guarantees nothing; the cross-site identity claim is
+# carried entirely by ``network.cookie.cookieBehavior=0``.
+#
+# ``browser.contentblocking.category`` is deliberately absent: it is Firefox's own summary of
+# the keys above, and it needs no help. Measured on 159: it still read "standard" at shutdown
+# while the cookie above reached the jar long after ``browser-first-window-ready``, so the
+# category machinery leaves a default-branch value alone. SafeBrowsing is absent for a
+# simpler reason: ``camoufox.cfg`` turns off the 4 ``browser.safebrowsing.*.enabled`` toggles
+# it names on every launch (``blockedURIs``, ``downloads``, ``malware``, ``phishing``).
 TRACKER_PREFS_OFF: dict[str, Any] = {
     "network.cookie.cookieBehavior": 0,
     "privacy.trackingprotection.annotate_channels": False,

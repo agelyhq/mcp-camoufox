@@ -2,22 +2,28 @@
 
 What we hand Camoufox is asserted in :mod:`tests.test_launch_kwargs`, and a kwarg says
 nothing about what Firefox did with it. This module drives the public surface and reads
-three independent witnesses back out of the browser itself:
+four independent witnesses back out of the browser itself:
 
 * a request uBlock Origin blocks by default (``/fbevents.js``, served by the suite's own
   Flask so the run stays offline) goes through, seen the way an agent sees it, through
   ``list_network_requests``, and corroborated by the script having actually EXECUTED;
 * the browser's own extension records name uBlock Origin in one arm and not in the other,
   while the addon this server installs itself survives both;
-* the profile's ``prefs.js`` carries Firefox's tracking-protection prefs turned off in one
-  arm and untouched in the other.
+* a cookie set by a cross-site image reaches that site's own jar in one arm and stays
+  partitioned in the other, which is Firefox's cookie behaviour seen from the outside;
+* neither profile's ``prefs.js`` keeps any preference this server sends.
+
+The last 2 replace a single reading of ``prefs.js``, which Camoufox 159 emptied: its
+``camoufox.cfg`` applies the launcher's preferences to the DEFAULT branch at startup, so
+the value Juggler sets afterwards equals the default and Firefox never writes it. A file
+that names nothing cannot tell "off" from "never sent", hence the behaviour.
 
 Everything here is a MATCHED PAIR on two profile names, and that is not a stylistic
 choice. uBlock Origin is not armed on the first navigation after a launch (measured: 0 of
 31 candidate paths blocked on the first attempt, 9 of 31 after a reload), so a single
 navigation asserting "the request went through" passes with the flag on AND off and proves
-nothing; and the flag applies at a profile's first launch only, with a pref effect that
-outlives the session, so the second arm cannot reuse the first arm's profile.
+nothing; and the flag applies when a profile's browser is launched, never to a running
+one, so each arm needs a browser of its own.
 """
 
 from __future__ import annotations
@@ -30,8 +36,16 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from tests.helpers import PROFILE, evaluate, open_page, server_for, tool_text
+from camoufox_mcp.sessions.launch import TRACKER_PREFS_OFF
+from tests.helpers import PROFILE, evaluate, open_page, server_for, text_content, tool_text
 from tests.probes import UBO_ID, extensions_after_closing
+from tests.server_tracker import (
+    CROSS_SITE_COOKIE_PATH,
+    CROSS_SITE_ORIGIN,
+    JAR_HOLDS_COOKIE,
+    JAR_IS_EMPTY,
+    TRACKER_RAN_ATTRIBUTE,
+)
 from tests.waits import completed_entry, poll_tool_or_last, poll_until
 
 if TYPE_CHECKING:
@@ -65,19 +79,11 @@ CLAIM_PROFILE = "trackers-off"
 # the place of the project's own default addon. See the ``standin_addon`` fixture.
 STANDIN_ADDON_ID = "suite-standin@camoufox-mcp.test"
 
-# The 4 preferences MEASURED to change something in this build: they survive a clean
-# shutdown into prefs.js, which Firefox only does for a user value that differs from the
-# default. The other 3 keys the server sends are already false before we send them, so Firefox
-# drops them and asserting on them would fail against a correct implementation — but from two
-# different sources: privacy.trackingprotection.enabled from camoufox's own camoufox.cfg, and
-# .socialtracking.enabled / .emailtracking.enabled from Firefox's defaults in this build, which
-# camoufox.cfg never names at all.
-BITING_PREFS = {
-    "network.cookie.cookieBehavior": "0",
-    "privacy.trackingprotection.annotate_channels": "false",
-    "privacy.trackingprotection.fingerprinting.enabled": "false",
-    "privacy.trackingprotection.cryptomining.enabled": "false",
-}
+# Whether the tracker script RAN, read off the DOM: the one witness every JavaScript
+# world of the tab shares, so the answer does not depend on which world ``evaluate``
+# runs in. A global assigned by the page's script is invisible from Camoufox 159's
+# isolated world, which made the same question read "no" in both arms.
+TRACKER_RAN = f"document.documentElement.getAttribute({TRACKER_RAN_ATTRIBUTE!r}) === 'true'"
 
 _USER_PREF = re.compile(r'user_pref\("([^"]+)", (.+?)\);')
 
@@ -113,8 +119,14 @@ def standin_addon(tmp_path: Path) -> str:
 
 @pytest.fixture
 def mcp_server(data_dir: Path, monkeypatch: pytest.MonkeyPatch, standin_addon: str) -> FastMCP:
-    """The suite's server with our own addon replaced by the offline stand-in."""
-    return server_for(monkeypatch, data_dir, CAMOUFOX_ADDON_URLS=standin_addon)
+    """The product's own default, with our addon replaced by the offline stand-in.
+
+    The bundled extension is asked for by name: it is half of what this module measures,
+    and the suite's browsers hold none unless told to (``isolate_camoufox_env``).
+    """
+    return server_for(
+        monkeypatch, data_dir, CAMOUFOX_ADDON_URLS=standin_addon, CAMOUFOX_BUNDLED_ADDONS="true"
+    )
 
 
 def _status_of(entry_line: str) -> str:
@@ -151,14 +163,40 @@ async def _reload_and_read_entry(client: Client, profile: str) -> str | None:
     return completed_entry(listing, TRACKER_PATH)
 
 
+async def _cross_site_jar(client: Client, flask_server: str, profile: str) -> str:
+    """What a top-level visit to the second site carries, once a page embedded its pixel.
+
+    The pixel's request is waited for and required to have been ANSWERED: uBlock Origin
+    lives in the control arm, and a pixel it had blocked would leave the jar empty for a
+    reason that has nothing to do with Firefox's cookie behaviour.
+
+    Tied to the pinned build: the control arm partitions because Camoufox 159 leaves
+    ``network.cookie.cookieBehavior`` at Firefox's 5. Measured on 152, whose
+    ``camoufox.cfg`` set 4, the control arm holds the cookie too.
+    """
+    await open_page(client, f"{flask_server}/cross-site/embed", profile)
+    listing = await poll_tool_or_last(
+        client,
+        "list_network_requests",
+        {"profile": profile, "resource_types": ["image"]},
+        lambda text: completed_entry(text, CROSS_SITE_COOKIE_PATH) is not None,
+    )
+    pixel = completed_entry(listing, CROSS_SITE_COOKIE_PATH)
+    assert pixel is not None and _status_of(pixel) == "200", (
+        f"the cross-site pixel was not served to {profile}: {listing}"
+    )
+    await open_page(client, f"{CROSS_SITE_ORIGIN}/cross-site/jar", profile)
+    return json.loads(await text_content(client, profile, "cross-site-jar"))
+
+
 async def test_a_blocked_tracker_request_goes_through_with_block_trackers_false(
     client: Client, flask_server: str, data_dir: Path
 ) -> None:
     """The proof: the same request, blocked by the default profile, served to the other.
 
     Reverting the feature turns the claim arm into a copy of the control arm, and every
-    assertion below flips: the request fails, the script never runs, uBlock Origin is
-    named in the extension records and no tracking-protection pref is written.
+    assertion on it flips: the request fails, the script never runs, uBlock Origin is
+    named in the extension records and the cross-site cookie stays out of the jar.
     """
     # The claim browser is launched FIRST and left alive while the control arms. uBlock
     # Origin comes up on wall-clock time as much as on page loads, so matching reload
@@ -190,7 +228,7 @@ async def test_a_blocked_tracker_request_goes_through_with_block_trackers_false(
         f"reloads: the premise of this proof is gone, not the feature. Last entry: "
         f"{entry!r}. Paths measured to block the same way: {MEASURED_ALTERNATIVES}."
     )
-    assert await evaluate(client, CONTROL_PROFILE, "window.__tracker_loaded === true") == "false"
+    assert await evaluate(client, CONTROL_PROFILE, TRACKER_RAN) == "false"
 
     for attempt in range(reloads + EXTRA_RELOADS):
         claim = await _reload_and_read_entry(client, CLAIM_PROFILE)
@@ -198,7 +236,12 @@ async def test_a_blocked_tracker_request_goes_through_with_block_trackers_false(
             f"{TRACKER_PATH} did not go through on reload {attempt + 1} with "
             f"block_trackers=false, after the control needed {reloads}: {claim!r}"
         )
-        assert await evaluate(client, CLAIM_PROFILE, "window.__tracker_loaded === true") == "true"
+        assert await evaluate(client, CLAIM_PROFILE, TRACKER_RAN) == "true"
+
+    # Firefox's own half of the flag. Partitioning files a cross-site cookie under the
+    # page that embedded it, so the site that set it never sees it on a visit of its own.
+    assert await _cross_site_jar(client, flask_server, CONTROL_PROFILE) == JAR_IS_EMPTY
+    assert await _cross_site_jar(client, flask_server, CLAIM_PROFILE) == JAR_HOLDS_COOKIE
 
     # Last, because it ends the two browsers everything above measured, and their own
     # records are what turn "the request went through" into "these protections were off".
@@ -207,13 +250,12 @@ async def test_a_blocked_tracker_request_goes_through_with_block_trackers_false(
     )
     assert await extensions_after_closing(client, data_dir, CLAIM_PROFILE) == [STANDIN_ADDON_ID]
 
-    control_prefs = _user_prefs(data_dir, CONTROL_PROFILE)
-    claim_prefs = _user_prefs(data_dir, CLAIM_PROFILE)
-    assert not set(BITING_PREFS) & set(control_prefs), (
-        f"the default profile carries tracking-protection preferences of ours: "
-        f"{ {k: control_prefs[k] for k in BITING_PREFS if k in control_prefs} }"
-    )
-    assert {key: claim_prefs.get(key) for key in BITING_PREFS} == BITING_PREFS
+    # Nothing this server sends may reach the disk, in the arm that sent it either: the
+    # flag is per launch on Camoufox 159, and a value kept in prefs.js would outlive the
+    # launch and bring back the one-way door the 152 build had.
+    for profile in (CONTROL_PROFILE, CLAIM_PROFILE):
+        kept = sorted(set(TRACKER_PREFS_OFF) & set(_user_prefs(data_dir, profile)))
+        assert not kept, f"{profile} kept preferences this server sends in prefs.js: {kept}"
 
 
 async def test_block_trackers_is_ignored_on_an_already_running_profile(
