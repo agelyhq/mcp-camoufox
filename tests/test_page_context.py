@@ -27,7 +27,7 @@ from tests.helpers import (
     open_page,
     tool_text,
 )
-from tests.waits import ANNOUNCED_TIMEOUT_S, PAGE_LINE_LOST_ALLOWED, until_announced
+from tests.waits import ANNOUNCED_TIMEOUT_S, until_announced
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -100,12 +100,7 @@ async def test_click_that_navigates_reports_the_new_page(client: Client, flask_s
         return told == result.splitlines()[-1:]
 
     await until_announced(
-        client,
-        here,
-        there,
-        lambda: _click(client, selector=".nav a"),
-        reports_it,
-        lost_allowed=PAGE_LINE_LOST_ALLOWED,
+        client, here, there, lambda: _click(client, selector=".nav a"), reports_it
     )
 
     # Reported once: the next action on the same page adds nothing, because the
