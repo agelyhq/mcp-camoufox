@@ -72,7 +72,8 @@ differentiators, credits), never grows a reference section, and names no other p
 - Closed sets of accepted words go through `_errors.validate_choice` before any side effect.
 - `observe` is appended by the `@tool` wrapper, never by a tool body, and capped at 4000 chars
   in both modes; `'screenshot'` is not a mode: it would break the sole-image-tool invariant.
-- `scroll` uses `window.scrollBy`, not `mouse.wheel`, which is inert on headless Firefox.
+- `scroll` uses `window.scrollBy`, not `mouse.wheel` (inert on headless Firefox). A key goes
+  through `dom/keys.py`, never `keyboard.press`/`type`: 159 repeats one whose release waits.
 - Two mandated error strings, rendered verbatim by the wrapper: `unknown or stale uid
   '<uid>'; take a new snapshot`, and `ProfileInUseError: profile '<p>' is locked by another
   process`. Profile names are validated before they reach a path: `profile_name.py`.
@@ -94,30 +95,29 @@ differentiators, credits), never grows a reference section, and names no other p
   network one **by entry id**: the commit comes from the content process while requests come
   from the HTTP layer, so a new document's fetch can sit in the ring, answered, before the
   commit lands. Either wholesale rotation empties a listing an agent was about to read.
-- **Nothing we do is written to the page.** `Page.raw` is restricted to `mouse`,
-  `keyboard`, `screenshot`, `goto`, `wait_for_load_state`; `screenshot` must pass
-  `caret="initial"`; `evaluate_handle` may only ever build the registry object. Banned
-  repo-wide: `locator()`, `query_selector`, `wait_for_selector`, `wait_for_function`,
-  `page.<action>(selector, ...)`, every `ElementHandle` action (both reasons measured in
-  `docs/architecture.md`). No tab subscribes to `filechooser`: the driver carries it as an
-  `ElementHandle`, whose construction alone installs the injected script (`docs/decisions.md`),
-  so a page-driven `input.click()` opens the native dialog; the answer is the UPLOADING
-  guidance plus the selector route. `tests/test_driver_footprint.py` fails if the subscription
-  returns under any spelling and pins the `raw` allowlist by reading every `.raw.<attr>` under
-  `src/`. Guarded by `tests/test_no_markers.py`, whose probes
-  (`tests/probes.py`) are proved able to detect each signal before asserting its absence,
-  refuse a document the parser has not finished, name every mutation's target, and run with
-  no extension at all: Camoufox ships uBlock Origin, excluded only when EITHER
-  `CAMOUFOX_BUNDLED_ADDONS=false` (server-wide, what the probes use) OR a session was created
-  with `block_trackers=false`. The 2 levers are unioned; neither can cancel the other.
-- No `await` in injected JS: `page.evaluate` has no deadline at any layer and a page can
-  replace `Promise`. Every op is one synchronous turn, bounded from Python. No file under
-  `dom/js/` may name this project: a page hooking `window.eval` reads that source verbatim.
-- Every built-in the bundle calls is captured in `B` at boot, and no file under `dom/js/` may
-  use `for...of` or an `Array.prototype` method: both resolve on the page's own prototypes at
-  call time, so a page replacing one counts every element we examine and picks what a read
-  returns. Collect with `out[out.length] = x`. Keep `00_boot.js` honest about what it misses.
-  Guarded by `tests/test_dom_layering.py` and `tests/test_observability_boundary.py`.
+- **Nothing we do is written to the page.** `Page.raw` is restricted to `mouse`, `keyboard`,
+  `screenshot`, `goto`, `wait_for_load_state`; `screenshot` must pass `caret="initial"`;
+  `evaluate_handle` may only ever build the registry object. Banned repo-wide: `locator()`,
+  `query_selector`, `wait_for_selector`, `wait_for_function`, `page.<action>(selector, ...)`,
+  every `ElementHandle` action (both reasons measured in `docs/architecture.md`). No tab
+  subscribes to `filechooser`: the driver carries it as an `ElementHandle`, whose construction
+  installs the injected script (isolated on 159, yet its branded event still reaches the page on
+  a root swap: `docs/decisions.md`), so a page-driven `input.click()` opens the native dialog:
+  UPLOADING guidance plus the selector route. `tests/test_driver_footprint.py` pins that event,
+  the absent subscription and the `raw` allowlist. Guarded by `tests/test_no_markers.py`, whose
+  probes (`tests/probes.py`) are proved able to detect each signal before asserting its absence,
+  refuse an unfinished document and name every mutation's target.
+- **2 JavaScript worlds from 159** (`docs/architecture.md`): ours is the driver's, isolated
+  (`Page.evaluate`, `dom/js/`, `reads/*.js`; a test hooks it via `evaluate_in_driver_world`); a
+  CALLER's script (`evaluate`, both `wait_for` expressions) runs in the page's, via
+  `Page.evaluate_in_page` (`page_world.py`) or `B.pageF`. Never send ours there. 152 has 1.
+- `dom/js/` rules: no `await` (`page.evaluate` has no deadline at any layer and a page can
+  replace `Promise`; every op is one synchronous turn, bounded from Python); no file naming this
+  project (on 152 a page hooking `window.eval` reads that source verbatim); every built-in
+  captured in `B` at boot, no `for...of`, no `Array.prototype` method (page-resolved at call
+  time: a replaced one counts every element we examine and picks what a read returns): collect
+  with `out[out.length] = x`. Keep `00_boot.js` honest about what it misses. Guarded by
+  `tests/test_dom_layering.py` and `tests/test_observability_boundary.py`.
 - A uid names 1 element in 1 tab and 1 document: it survives a re-render there, and any
   other tab or document refuses it. Numbers carry no document order. A closed tab raises
   `TargetClosedError`, never the stale-uid string.
@@ -141,11 +141,11 @@ differentiators, credits), never grows a reference section, and names no other p
 - `humanize` is opt-in and off by default: a missed `hit-renderer` ack wedges a
   process-global dispatch chain with no timeout, measured at 2,004,856 ms in production.
   When set it must reach Camoufox as a **float**: `bool` subclasses `int`, "not a double".
-- `block_trackers=false` (a `navigate` creation option) is the ONLY thing that sends
-  `firefox_user_prefs`; no other Firefox preference is ever set. Juggler pushes them at
-  `Browser.enable` onto a persistent profile's USER branch, so `prefs.js` keeps them: a
-  one-way door for that profile; only the uBO exclusion is per-launch. The 7 measured keys:
-  `launch.py:TRACKER_PREFS_OFF`.
+- Camoufox ships uBlock Origin, excluded only when EITHER `CAMOUFOX_BUNDLED_ADDONS=false` OR a
+  session passed `block_trackers=false`: unioned. That option alone sends `firefox_user_prefs`
+  (`launch.py:TRACKER_PREFS_OFF`), no other preference is ever set; on 159 they land on the
+  DEFAULT branch, so it is per-launch (a profile 152 wrote keeps them). uBO holds every tab
+  request after each launch (`docs/tools.md`): suite browsers hold no extension unless asked.
 - `CAMOUFOX_HEADLESS` unset means a visible window (needs desktop GL); `virtual` (Xvfb) is
   the reliable invisible mode, **Linux-only**, and each launch gets its own `env` so the
   modes coexist. `CAMOUFOX_BROWSER_VERSION` pins the build; unset, the launcher chases

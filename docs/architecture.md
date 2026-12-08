@@ -126,11 +126,12 @@ A profile's creation options are resolved once into the frozen `SessionInitOptio
 Camoufox as `firefox_user_prefs`: it excludes the bundled uBlock Origin — unioned with
 `CAMOUFOX_BUNDLED_ADDONS`, so neither lever cancels the other — and turns Firefox's own
 tracking-protection and cookie-behaviour preferences off.
-Camoufox's Playwright fork delivers those preferences over Juggler at `Browser.enable`, after
-the browser has started and onto the profile's user branch, not through a pre-launch
-`user.js`, so the category machinery running at `browser-first-window-ready` cannot clear them
-and Firefox writes them into `prefs.js` at shutdown — that profile then keeps tracking
-protection off on every later launch, whatever it passes.
+Camoufox delivers those preferences twice: as `CAMOU_PREFS_<n>` environment variables its
+`camoufox.cfg` applies at startup onto the default branch, then over Juggler at
+`Browser.enable` onto the user branch, where a value equal to the default is dropped. So
+Firefox writes none of them into `prefs.js`, and the same profile launched again without the
+flag has its protections back (measured on browser 159; 152 delivered over Juggler alone and
+kept them in `prefs.js` for good, which a profile it wrote still carries).
 
 The console and network monitors are one type twice. Both are a `PreservingLog`: a
 bounded ring of the current document's entries, a second ring holding what the previous
@@ -170,13 +171,29 @@ The ban has 2 independent reasons, both measured rather than assumed:
 - Every one of those calls dispatches `CustomEvent("__playwright_mark_target__")` onto the
   target element before acting. It bubbles, it is composed, and any page catches it with a
   single listener and no polling.
-- Creating an `ElementHandle` at all instantiates Playwright's injected script in the
-  page's own realm. Measured: 13 listeners appear on `window`, the first of them
-  `__playwright_global_listeners_check__`, plus 1 `MutationObserver`.
+- Creating an `ElementHandle` at all instantiates Playwright's injected script. Measured:
+  13 listeners on `window`, the first of them `__playwright_global_listeners_check__`, plus
+  1 `MutationObserver`. Up to the 152 build that happened in the page's own realm, where a
+  hooked `addEventListener` read all of it. On the 159 build the driver evaluates in an
+  isolated world and the page's hooks see nothing, but the script still dispatches its
+  branded event on the real `window` whenever the root element is replaced, and a page
+  listening for that name receives it.
 
 Element actions therefore go through `page.elements`, and every screenshot passes
 `caret="initial"` so Playwright stops writing `caret-color: transparent` inline onto every
 field before capturing.
+
+The keyboard has 1 door of its own, `dom/keys.py`, for a reason that arrived with browser
+159: it repeats a key that stays down, as an operating system does, 500 ms after the press
+and then about every 30 ms until the release (juggler `PageHandler.js`, `_holdKey`). The
+driver's own `keyboard.press` and `keyboard.type` send the release only once the page has
+handled the press, so a keydown the page took longer than that over, a slow handler or a
+busy machine, was typed again: measured with a handler busy for 700 ms, 8 presses of 8
+arrived twice. `dom/keys.py` sends both halves at once. The browser forgets the held key
+the moment it receives the release, and still delivers the 2 in order, so the page sees 1
+keydown and 1 keyup. `fill`, `press_key` and the guarded typing of a vault fill all go
+through it, and `tests/test_key_repeat.py` reads the source to keep the driver's 2 calls
+out.
 
 The same reason keeps the per-tab listeners to `dialog` and `domcontentloaded`, plus the
 console and network monitors. A `filechooser` subscription would make a page-driven
@@ -191,6 +208,51 @@ event name, the `expect_file_chooser` wait, or a `Page.raw` access outside the f
 attributes the invariant allows.
 
 Tools never touch Playwright any other way, and never return a raw Playwright object.
+
+## 🌍 Two JavaScript worlds
+
+From the 159 build the browser evaluates what the driver sends in a world of its own: a
+sandbox whose prototype is the page's window, reading the DOM through Xray wrappers
+(juggler `FrameTree.js`, `_createIsolatedContext`). The page cannot reach what runs there,
+and nothing the page did to its own JavaScript shows from there: no global it defined, no
+top-level `const`, no prototype it replaced. Up to the 152 build the driver evaluated in
+the page's own world and none of this section applied.
+
+Which world a script runs in is decided by whose script it is, never by convenience:
+
+- **Ours runs in the driver's world.** `Page.evaluate`, the element store and its bundle
+  (`dom/js/`), and the element reads (`dom/js/reads/`) are compiled there, so a page that
+  replaced a built-in or a DOM accessor is not called by any of them.
+- **A caller's runs in the page's world.** The script of `evaluate` and both expressions
+  of `wait_for` are about the page's state (`window.__appReady === true`, a data layer),
+  which the driver's world reads as `undefined` without an error.
+
+A caller's script gets there by 2 routes, because the browser's own cannot carry a handle:
+
+- Without uids, `Page.evaluate_in_page` sends it with Camoufox's `mw:` prefix, which a
+  browser launched with `main_world_eval` evaluates in the page's own global. The prefix
+  is not sent bare: the browser awaits the result through the value's own `then`, so on a
+  page that replaced `Promise.prototype.then` (zone.js does, on every Angular site) an
+  async script came back as the serialized wrapper and a rejection as no error. The
+  runner in `sessions/page_world.py` awaits the value itself and hands back a native
+  promise.
+- With uids, the element store compiles the caller's function with the page's own
+  `Function`, reached through the Xray waiver (`pageF` in `dom/js/00_boot.js`), and calls
+  it with its own elements. The result is the page's and is serialized from the driver's
+  world, where a DOM object of the page's passes no `instanceof`: the store looks it over
+  first through the engine's own view of each object, and answers a result holding a
+  node, the document or the window with the marker and the path to it.
+
+A page's Content-Security-Policy binds neither route: the driver lifts it for the length of
+its own call, measured under `script-src 'nonce-...'` without `'unsafe-eval'`
+(`tests/test_evaluate_page_world.py`).
+
+The split binds the tests too. A test that instruments our own code (wraps a built-in
+before the bundle captures it, counts the calls the store makes) installs and reads its
+hook through `tests/helpers.py:evaluate_in_driver_world`, which reaches the live session
+by `deps.sessions`: the `evaluate` tool addresses the page's world, which never sees a
+call of ours. Measured on 159.0-beta.43 before that change, the overlay and query-pass
+counters of `tests/test_intercept.py` and `tests/test_selector_branches.py` read 0.
 
 ## 🏷️ The uid system
 
@@ -304,6 +366,15 @@ and form-wrapped file inputs behind buttons calling `input.click()`), and
 `test_upload_read.py` (the disk refusals after a passing `stat`, `READ_TIMEOUT` included)
 share; only the Windows-only path rules have focused tests, in `test_upload_win32.py`,
 driven on a `PureWindowsPath` through `resolve_upload_path`'s public `flavour` keyword.
+
+The suite's browsers hold no bundled extension unless a test asks for one
+(`tests/helpers.py:isolate_camoufox_env`, which sets `CAMOUFOX_BUNDLED_ADDONS=false` where
+the product's default is `true`). uBlock Origin holds every request of a tab for the first
+seconds after each launch ([tools.md](tools.md) has the measurements), and a suite that
+launches a browser per test and asserts on its second request would be timing that
+extension rather than this server. `tests/test_block_trackers.py` and the control arm of
+`tests/test_no_markers.py` are about the extension: they ask for it by name and wait for
+it by appearance. `CAMOUFOX_BUNDLED_ADDONS=true make test` runs everything with it.
 
 Every test is bounded by `pytest-timeout` at 180 seconds, using the thread method
 because Windows has no `SIGALRM`. Without it, a browser dying mid-call leaves the

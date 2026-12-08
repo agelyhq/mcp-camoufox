@@ -121,12 +121,16 @@ double". Upstream still has no normalisation for that, so the guarantee stays ou
 
 ## Camoufox and Playwright are pinned together, and so is the browser build
 
-`pyproject.toml` bounds both (`camoufox[geoip]>=0.5.4,<0.6`, `playwright>=1.60,<1.61`) and
+`pyproject.toml` bounds both (`camoufox[geoip]>=0.5.9,<0.6`, `playwright>=1.60,<1.61`) and
 that is deliberate. An unbounded transitive Playwright once drifted ahead of the installed
 Camoufox binary's Juggler schema and started emitting a `Browser.setDefaultViewport`
 payload the binary rejected. Every launch failed until the binary auto-updated. It was a
-cross-version protocol mismatch, not a bug in the launch code. The upper bound now agrees
-with what Camoufox itself declares rather than being a private guess.
+cross-version protocol mismatch, not a bug in the launch code. Camoufox 0.5.9 itself
+declares `playwright<1.63`, which is wider than what was measured here: the pinned build
+is validated on 1.60 alone, so the upper bound stays ours until a newer one is. The
+Camoufox floor is the launcher the pinned build was validated with, because the launcher
+decides more than the launch: 0.5.9 reads the bundled addon from the build's own folder
+and hands `firefox_user_prefs` to the build's `camoufox.cfg`, and 0.5.4 did neither.
 
 The pip version does not decide which browser runs. The launcher resolves the newest
 upstream build inside a release-ordinal range, which is how this project silently moved
@@ -300,15 +304,23 @@ headless. Playwright can intercept it, and only when a client subscribes to `fil
 does the driver ask Juggler to. Subscribing at tab creation would make that click inert
 on every OS, which is what an agent that clicked the button anyway would want.
 
-We do not subscribe, because the interception writes to the page. To carry the event the
+We do not subscribe, because the interception reaches the page. To carry the event the
 driver builds an `ElementHandle` for the input (`_onFileChooserOpened`, coreBundle.js:43499
-at playwright 1.60), and that constructor instantiates the driver's injected script in the
-page's main world (:16046 -> :16049). Measured with the suite's probes on the composer
-page: 1 `MutationObserver` and the 13-listener branded set on `window`, the same footprint
-`tests/test_driver_footprint.py` pins for a DOM node logged to the console, and nothing at
-all without the listener. Our own handler is not involved; the leak is in the driver
-process, and no client-side switch avoids it. The line numbers are bound to the pinned
-driver and are refreshed on the next deliberate bump.
+at playwright 1.60), and that constructor instantiates the driver's injected script
+(:16046 -> :16049): 1 `MutationObserver` and the 13-listener branded set on `window`.
+
+Where that script lands changed with the browser. Up to the 152 build the driver evaluated
+in the page's main world, so a page hooking `addEventListener` read the whole set. On the
+159 build the driver evaluates in an isolated world: the page's hooks see no listener and
+no observer. 1 thing still crosses. The script answers a new root element by dispatching
+`__playwright_global_listeners_check__` on the real `window`, and any listener the page
+registered for that name receives it. Measured on 159.0-beta.43 with a page instrumenting
+its own realm: with the subscription, a page-driven `input.click()` followed by a root swap
+delivers that event once; without the subscription, the same sequence delivers nothing.
+It is the same footprint `tests/test_driver_footprint.py` pins for a DOM node logged to the
+console. Our own handler is not involved; the script is built by the driver process, and no
+client-side switch avoids it. The line numbers are bound to the pinned driver and are
+refreshed on the next deliberate bump.
 
 So the answer to that dialog is guidance and a route, not a listener: the UPLOADING block
 of the server instructions says never to click the button, and `upload_file` takes
@@ -385,6 +397,19 @@ cuts a large amount of ad and tracker traffic out of `list_network_requests`, wh
 noise an agent pays for in tokens on every listing. And blocking is now so common that its
 absence is at least as remarkable as its presence.
 
+It has 1 more cost, and browser 159 made it visible: uBO holds every request of a tab while
+it loads its filter lists, at each launch, and on 159 that begins early enough to catch
+what follows a session's first `navigate` ([tools.md](tools.md) has the measurements). We
+keep the extension for the same reasons, and we do not make session creation wait for it
+either, because nothing says when to stop waiting. The browser installs its addons at
+window load without awaiting them (`CamoufoxWindow.sys.mjs`, `installAddons`) and reports
+nothing when they are up. The driver announces a request only once extensions have
+released it, so from the client a held navigation and no navigation are the same silence.
+What is left is a request of our own, timed: it cannot tell a hold that has not begun from
+one that is over, and the hold was measured to begin anywhere from 1 to 17 s after the
+launch returned. A guess of that kind would slow every session to buy a guarantee it does
+not give. The hold is documented instead, and the 2 levers below remove it.
+
 Two levers exist for the case where a specific site disagrees, and neither weakens the
 default. `CAMOUFOX_BUNDLED_ADDONS=false` is server-wide and removes only the bundled addons;
 the marker test uses it, because measuring our own footprint requires a page with nobody else
@@ -396,16 +421,16 @@ that removing uBO alone would not give it back. The two are unioned, never
 in competition.
 
 Three things that widening does not need, so nobody re-adds them. SafeBrowsing: Camoufox's own
-`camoufox.cfg` already disables all 5 `browser.safebrowsing.*.enabled` toggles it carries —
-`blockedURIs`, `downloads`, `passwords`, `malware`, `phishing` — and blanks a 6th key,
-`browser.safebrowsing.provider.mozilla.updateURL`, on every launch, so a
+`camoufox.cfg` already disables the 4 `browser.safebrowsing.*.enabled` toggles it carries —
+`blockedURIs`, `downloads`, `malware`, `phishing` — on every launch, so a
 `block_trackers=false` session is neither more nor less exposed there than a default one, and
-we ship no pref for it. `browser.contentblocking.category`: Juggler delivers preferences after
-`browser-first-window-ready`, so the category machinery cannot clear ours — measured, on a
-profile already reading `standard` — and the key would only be needed if pref delivery ever
-moved back into a pre-launch `user.js`. And a way back: there is none per profile, because
-those prefs land on the user branch and survive into `prefs.js`, so `block_trackers=false`
-means a dedicated profile name rather than a flag you flip off later.
+we ship no pref for it. `browser.contentblocking.category`: on browser 159 `camoufox.cfg`
+applies our preferences at startup onto the default branch, and the category machinery leaves
+them alone — measured, the category still read `standard` at shutdown while a cross-site
+cookie reached its site's own jar. And a way back: it is the next launch. Nothing reaches
+`prefs.js` on 159, so a profile launched without the flag has its protections back. Browser
+152 delivered over Juggler onto the user branch and kept them for good, and a profile it
+wrote that way still carries them: nothing here clears a user value.
 
 ## Credentials: what the Bitwarden integration will not do
 
