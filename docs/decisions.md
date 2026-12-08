@@ -115,9 +115,10 @@ also happened in production rather than only under test, where 1 `click_at` ran 
 
 Set `CAMOUFOX_HUMANIZE` to a duration in seconds if you want it and can tolerate a hang
 with no timeout. When it is set, the value reaches Camoufox as a float on purpose:
-Camoufox tests `isinstance(humanize, (int, float))`, and because Python's `bool` subclasses
-`int`, a bare `True` would send `humanize:maxTime = true`, which Firefox rejects as "not a
-double". Upstream still has no normalisation for that, so the guarantee stays ours.
+Camoufox up to 0.5.4 tested `isinstance(humanize, (int, float))`, and because Python's `bool`
+subclasses `int`, a bare `True` sent `humanize:maxTime = true`, which Firefox rejects as "not
+a double". From 0.5.9 upstream excludes `bool` and casts the value to float itself. Our own
+float conversion stays, so the guarantee does not depend on upstream.
 
 ## Camoufox and Playwright are pinned together, and so is the browser build
 
@@ -131,12 +132,20 @@ is validated on 1.60 alone, so the upper bound stays ours until a newer one is. 
 Camoufox floor is the launcher the pinned build was validated with, because the launcher
 decides more than the launch: 0.5.9 reads the bundled addon from the build's own folder
 and hands `firefox_user_prefs` to the build's `camoufox.cfg`, and 0.5.4 did neither.
+Upstream pairs camoufox 0.5.9 with official 158.0.1-beta.41; 159.0-beta.43 is pinned past
+that pairing on purpose, validated by this suite. The launcher's warning that a build
+"selected explicitly ... may not be compatible" is therefore expected, is silenced during
+the launch, and its advice, `camoufox set --release`, must not be followed: it would make
+158 active, and the next start re-asserts 159.
 
-The pip version does not decide which browser runs. The launcher resolves the newest
-upstream build inside a release-ordinal range, which is how this project silently moved
-from one Firefox major to another under a launcher from the previous year, without any
-change on our side. `CAMOUFOX_BROWSER_VERSION` pins the build we actually test against.
-Leave it unset only if you want that drift.
+The pip version does not decide which browser runs, and neither does the launcher. Left to
+itself, 0.5.4 resolved the newest upstream build inside a release-ordinal range, which is
+how this project silently moved from one Firefox major to another under a launcher from the
+previous year, and 0.5.9 resolves the build its release is stamped with, older than ours.
+So every launch names its build (`updater/builds.py:launch_build`):
+`CAMOUFOX_BROWSER_VERSION` pins the build we actually test against, and `latest` is the
+newest build published for the platform, resolved and installed by name by this server.
+Leave it at `latest` only if you want that drift.
 
 When bumping any of the 3, bump them consciously and re-run the full E2E suite.
 
@@ -429,8 +438,10 @@ applies our preferences at startup onto the default branch, and the category mac
 them alone — measured, the category still read `standard` at shutdown while a cross-site
 cookie reached its site's own jar. And a way back: it is the next launch. Nothing reaches
 `prefs.js` on 159, so a profile launched without the flag has its protections back. Browser
-152 delivered over Juggler onto the user branch and kept them for good, and a profile it
-wrote that way still carries them: nothing here clears a user value.
+152 delivered over Juggler onto the user branch and kept them in `prefs.js`; a profile it
+wrote that way keeps them until it is launched on 159 with the flag, which clears every one
+of them (measured: 159 sets the same values as defaults first, and Firefox drops a user
+value equal to the default), and is per-session from then on.
 
 ## Credentials: what the Bitwarden integration will not do
 

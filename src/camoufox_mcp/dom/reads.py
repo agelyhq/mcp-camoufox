@@ -12,7 +12,8 @@ constructor of the world the element store lives in and runs in that world's glo
 scope, with none of the boot-time built-in table in scope, so every name it touches
 resolves there at call time. From the 159 build that world is the driver's own, which
 the page cannot reach; on a build whose driver shares the page's world (152 and
-before, still selectable by a pin) it is the page's, and a read is then more exposed
+before, selectable by a pin, which under camoufox 0.5.9 also launches without uBlock
+Origin) it is the page's, and a read is then more exposed
 than the bundle, not less: ``value.js`` decides there whether a typed password is
 elided. A read is never compiled in the page's world on purpose: only a caller's own
 function is (``evaluate_with_uids(..., in_page_world=True)``).

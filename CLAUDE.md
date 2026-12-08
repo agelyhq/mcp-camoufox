@@ -100,36 +100,37 @@ differentiators, credits), never grows a reference section, and names no other p
   `evaluate_handle` may only ever build the registry object. Banned repo-wide: `locator()`,
   `query_selector`, `wait_for_selector`, `wait_for_function`, `page.<action>(selector, ...)`,
   every `ElementHandle` action (both reasons measured in `docs/architecture.md`). No tab
-  subscribes to `filechooser`: the driver carries it as an `ElementHandle`, whose construction
-  installs the injected script (isolated on 159, yet its branded event still reaches the page on
-  a root swap: `docs/decisions.md`), so a page-driven `input.click()` opens the native dialog:
-  UPLOADING guidance plus the selector route. `tests/test_driver_footprint.py` pins that event,
-  the absent subscription and the `raw` allowlist. Guarded by `tests/test_no_markers.py`, whose
-  probes (`tests/probes.py`) are proved able to detect each signal before asserting its absence,
-  refuse an unfinished document and name every mutation's target.
+  subscribes to `filechooser`: the driver carries it as an `ElementHandle`, which builds the
+  injected script, whose branded event reaches the page on a root swap (`docs/decisions.md`);
+  a page-driven `input.click()` opens the native dialog: UPLOADING guidance plus selector route.
+  `tests/test_driver_footprint.py` pins that event (logged node, screenshot), the absent
+  subscription, the `raw` allowlist and the banned names.
+  `tests/test_no_markers.py` guards the rest: probes proved able to fire catch DOM writes and
+  page-realm hooks (152), a controlled root swap catches an injected script (159).
 - **2 JavaScript worlds from 159** (`docs/architecture.md`): ours is the driver's, isolated
   (`Page.evaluate`, `dom/js/`, `reads/*.js`; a test hooks it via `evaluate_in_driver_world`); a
   CALLER's script (`evaluate`, both `wait_for` expressions) runs in the page's, via
-  `Page.evaluate_in_page` (`page_world.py`) or `B.pageF`. Never send ours there. 152 has 1.
+  `Page.evaluate_in_page` (`page_world.py`) or `pageFunction` (`70_ops.js`: read at that call,
+  never at boot). Never send ours there. 152 has 1.
 - `dom/js/` rules: no `await` (`page.evaluate` has no deadline at any layer and a page can
   replace `Promise`; every op is one synchronous turn, bounded from Python); no file naming this
   project (on 152 a page hooking `window.eval` reads that source verbatim); every built-in
-  captured in `B` at boot, no `for...of`, no `Array.prototype` method (page-resolved at call
-  time: a replaced one counts every element we examine and picks what a read returns): collect
-  with `out[out.length] = x`. Keep `00_boot.js` honest about what it misses. Guarded by
-  `tests/test_dom_layering.py` and `tests/test_observability_boundary.py`.
+  captured in `B` at boot, no `for...of`, no `Array.prototype` method (resolved at call time: a
+  replacement counts every element and picks what a read returns): `out[out.length] = x`. Keep
+  `00_boot.js` honest. Guarded by `test_dom_layering.py`, `test_observability_boundary.py`.
 - A uid names 1 element in 1 tab and 1 document: it survives a re-render there, and any
   other tab or document refuses it. Numbers carry no document order. A closed tab raises
   `TargetClosedError`, never the stale-uid string.
 - `dom/` takes any page-protocol object, importing neither `sessions/` types nor Playwright.
-- Startup auto-update is fail-open AND non-blocking: only a cold install blocks; the version
-  check runs in a background task throttled by a 24h stamp only a completed refresh writes,
-  never writing inside site-packages. Every fetch runs in a child (`updater/child.py` spawns
-  `python -m camoufox_mcp.updater.fetch`, stdin/stdout on the null device, a bounded stderr
-  tail as failure message); the parent keeps the offline half (disk reads, pin, stamp) and
-  terminates the child on shutdown, draining stderr while it waits: `Process.wait()` resolves
-  only once every pipe hits EOF, which a reader paused on an unread backlog never sees. The
-  child's own `set_active` (camoufox does it on every install) is overridden by the parent.
+- Every launch names its build (`updater/builds.py:launch_build`); unnamed, camoufox 0.5.9
+  launches its stamped 158. Auto-update is fail-open AND non-blocking: a missing pin starts
+  on an older installed build (never newer: profiles only move forward) and is fetched in the
+  background; only a cold install with nothing to stand in blocks. The check is throttled by
+  a 24h stamp only a completed refresh writes, never inside site-packages. Every fetch runs
+  in a child (`python -m camoufox_mcp.updater.fetch`, stdin/stdout on the null device, a
+  stderr tail as failure message); the parent keeps disk reads, pin and stamp, and terminates
+  the child on shutdown, draining stderr while it waits (`Process.wait()` needs every pipe
+  at EOF). The child's own `set_active` is overridden by the parent.
 - **This process never assigns `sys.stdout` or `sys.stderr`.** A redirect is process-global
   whichever thread enters it, and fastmcp 4 suspends between our lifespan's `yield` and the
   stdio transport's claim on fd 1: a worker-thread swap in that window handed mcp a
@@ -140,16 +141,15 @@ differentiators, credits), never grows a reference section, and names no other p
   Retention deletes a dir only under its launch AND file locks; doubt keeps it; `-1`: never.
 - `humanize` is opt-in and off by default: a missed `hit-renderer` ack wedges a
   process-global dispatch chain with no timeout, measured at 2,004,856 ms in production.
-  When set it must reach Camoufox as a **float**: `bool` subclasses `int`, "not a double".
-- Camoufox ships uBlock Origin, excluded only when EITHER `CAMOUFOX_BUNDLED_ADDONS=false` OR a
-  session passed `block_trackers=false`: unioned. That option alone sends `firefox_user_prefs`
-  (`launch.py:TRACKER_PREFS_OFF`), no other preference is ever set; on 159 they land on the
-  DEFAULT branch, so it is per-launch (a profile 152 wrote keeps them). uBO holds every tab
-  request after each launch (`docs/tools.md`): suite browsers hold no extension unless asked.
-- `CAMOUFOX_HEADLESS` unset means a visible window (needs desktop GL); `virtual` (Xvfb) is
-  the reliable invisible mode, **Linux-only**, and each launch gets its own `env` so the
-  modes coexist. `CAMOUFOX_BROWSER_VERSION` pins the build; unset, the launcher chases
-  upstream, which is how this project silently moved 1 Firefox major.
+  When set it reaches Camoufox as a **float**, ours, though camoufox 0.5.9 now casts too.
+- Camoufox ships uBlock Origin, excluded when EITHER `CAMOUFOX_BUNDLED_ADDONS=false` OR a
+  session passed `block_trackers=false` (unioned). Only that option sends prefs, no other is
+  ever set (`launch.py:TRACKER_PREFS_OFF`); on 159 they land on the DEFAULT branch (a profile
+  152 wrote keeps them until 1 launch on 159 with the flag). uBO holds every tab request after
+  each launch: suite browsers hold none unless asked; `tests/test_ubo_hold.py` drives it.
+- `CAMOUFOX_HEADLESS` unset means a visible window (needs desktop GL); `virtual` (Xvfb) is the
+  reliable invisible mode, **Linux-only**, each launch with its own `env`. `latest` is resolved
+  by us, never the launcher's pairing; a 152 pin launches without uBO (startup warns).
 - Daemon is opt-in (`CAMOUFOX_DAEMON=true`); unset, the code path is byte-identical to
   single-process mode. The proxy owns no auto-update, telemetry or `SessionManager`. TTL
   exits only at zero sessions, in-flight requests AND live proxy leases (`lease.py`). The

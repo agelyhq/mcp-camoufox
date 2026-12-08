@@ -44,8 +44,11 @@ Firefox's tracking protection and its cross-site cookie partitioning — so anal
 pixel requests go through; SafeBrowsing is off in every Camoufox launch either way, so that
 browser warns you about nothing. Both parts last for that session only: close the profile
 and its next launch has every protection back, unless it passes false again. One exception,
-a profile first launched this way by a release that shipped browser 152: that browser wrote
-the Firefox preferences into the profile, and they stay off there for good.
+a profile launched this way by a release that shipped browser 152: that browser wrote the
+Firefox preferences into the profile, and they stay there until the profile is launched on
+browser 159 with `block_trackers=false`, which clears every one of them (measured); from
+then on the flag lasts for its session only. A server pinned to browser 152 still writes
+them for good.
 
 ## 📑 Tabs
 
