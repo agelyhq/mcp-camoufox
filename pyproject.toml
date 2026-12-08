@@ -34,9 +34,12 @@ dependencies = [
     # binary's Juggler schema actually implements: 1.61 added `viewport.isMobile` to
     # Browser.setDefaultViewport, which the bundled schema rejects, and every launch
     # failed with a protocol error (2026-07-15 incident, see docs/decisions.md).
-    # camoufox 0.5.4 declares `playwright<1.61` itself; stating it here keeps the bound
-    # visible and adds the 1.60 floor. CAMOUFOX_BROWSER_VERSION pins the browser build.
-    "camoufox[geoip]>=0.5.4,<0.6",
+    # camoufox 0.5.9 declares `playwright<1.63`, wider than what was measured here: the
+    # pinned build is validated on 1.60 alone, so the bound stays ours. The camoufox floor
+    # is the launcher that build was validated with: 0.5.9 reads the bundled addon from
+    # the build's own folder and hands `firefox_user_prefs` to its `camoufox.cfg`, which
+    # 0.5.4 did not. CAMOUFOX_BROWSER_VERSION pins the browser build.
+    "camoufox[geoip]>=0.5.9,<0.6",
     "playwright>=1.60,<1.61",
     "platformdirs>=4.0",
     "filelock>=3.13",
