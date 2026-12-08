@@ -40,15 +40,14 @@
 // Nothing here is written to the document, to `window`, or as a symbol.
 const B = (() => {
   const w = window;
-  // The page's own global. In a world of the driver's, the document's view is the
-  // page's window behind an Xray and `w` is not it: the Xray's waiver is then the 1
-  // way to the page's own JavaScript. It is taken for exactly 1 thing, `pageF` below.
-  // Where the driver shares the page's world the view IS `w`, and nothing is waived.
-  // Measured on 159.0-beta.43 under `script-src 'nonce-...'` without 'unsafe-eval': a
-  // function compiled through the waiver is not refused, because the driver calls
-  // this bundle with the page's policy lifted for the length of the call.
+  // The document's view: the page's window itself where the driver shares the page's
+  // world, and the page's window behind an Xray where the driver has a world of its
+  // own. Only compared, never read from: no property of the page's global is touched
+  // while the table is built, so a page accessor on one of them (a getter on
+  // `window.Function`, say) neither counts a boot nor can throw one down. The page's
+  // own `Function`, which a caller's script is compiled by, is taken at the moment a
+  // caller asks for it (`evalWithIds` in 70_ops.js), never here.
   const view = document.defaultView;
-  const page = view && view !== w && view.wrappedJSObject ? view.wrappedJSObject : w;
   // One accessor, taken off the first prototype that owns it. `innerText` sits on
   // HTMLElement in this engine and on Element in the current specification, and a
   // descriptor read that came back undefined here would throw during boot and take
@@ -71,12 +70,8 @@ const B = (() => {
     WeakRef: w.WeakRef,
     Set: w.Set,
     F: w.Function,
-    // The page's own Function, for the function a CALLER hands to `evaluate`: it is
-    // about the page's variables, which only code compiled in the page's global sees.
-    // A read of ours is compiled by `F`, where the page has no say in what it answers.
-    pageF: page.Function,
     // Whether this bundle has a world of its own, apart from the page's.
-    ownWorld: page !== w,
+    ownWorld: view !== null && view !== w,
     // Ours, so the arguments are read here and cross to the page 1 by 1: the page's
     // own `apply` would be handed an array of this world, which it may not open
     // ("Permission denied to access property length", measured).

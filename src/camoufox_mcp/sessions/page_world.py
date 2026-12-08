@@ -17,7 +17,7 @@ the page's state, and in the driver's world it is ``undefined`` without an error
 Camoufox's way in is a launch option plus a prefix. With ``main_world_eval`` set (see
 ``sessions/launch.py``), a script starting with ``mw:`` is evaluated in the page's own
 global, values in and values out, never a handle, which is why a function taking
-elements goes another way (``pageF`` in ``dom/js/00_boot.js``). A page's
+elements goes another way (``pageFunction`` in ``dom/js/70_ops.js``). A page's
 Content-Security-Policy does not stop it: measured under ``script-src 'nonce-...'``
 without ``'unsafe-eval'``.
 
