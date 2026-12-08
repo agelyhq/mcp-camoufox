@@ -25,9 +25,14 @@ def _kwargs(
     ``viewport`` goes through the per-call override rather than ``CAMOUFOX_VIEWPORT``
     because ``isolate_camoufox_env`` clears that variable last, on purpose.
     ``block_trackers`` goes the same way, and has no variable to go through at all:
-    ``CAMOUFOX_BUNDLED_ADDONS`` is a different lever with a different meaning.
+    ``CAMOUFOX_BUNDLED_ADDONS`` is a different lever with a different meaning. That
+    variable is unset here unless the test names it: the suite's own default keeps the
+    bundled extension out of the browsers it launches, and what is built here is what
+    the product hands Camoufox when nobody set anything.
     """
     isolate_camoufox_env(monkeypatch, data_dir, **env)
+    if "CAMOUFOX_BUNDLED_ADDONS" not in env:
+        monkeypatch.delenv("CAMOUFOX_BUNDLED_ADDONS", raising=False)
 
     from camoufox_mcp.config import ServerConfig
     from camoufox_mcp.sessions.init_options import SessionInitOptions
@@ -115,7 +120,6 @@ def test_camoufox_bundled_addons_stay_on_by_default(
     It is real anti-detection and ad-blocking value for a user driving a real site, so
     the marker suite's need for an empty browser must not become everyone's default.
     """
-    monkeypatch.delenv("CAMOUFOX_BUNDLED_ADDONS", raising=False)
     assert "exclude_addons" not in _kwargs(data_dir, monkeypatch)
 
 
@@ -146,7 +150,6 @@ def test_block_trackers_defaults_to_every_protection_on(
     and no ``exclude_addons``, either of which would opt every existing profile into a
     code path nothing measured before.
     """
-    monkeypatch.delenv("CAMOUFOX_BUNDLED_ADDONS", raising=False)
     kwargs = _kwargs(data_dir, monkeypatch)
 
     assert "exclude_addons" not in kwargs
@@ -161,7 +164,6 @@ def test_block_trackers_false_excludes_ubo_and_sends_the_prefs(
 
     from camoufox_mcp.sessions.launch import TRACKER_PREFS_OFF
 
-    monkeypatch.delenv("CAMOUFOX_BUNDLED_ADDONS", raising=False)
     kwargs = _kwargs(data_dir, monkeypatch, block_trackers=False)
 
     assert kwargs["exclude_addons"] == list(DefaultAddons)
