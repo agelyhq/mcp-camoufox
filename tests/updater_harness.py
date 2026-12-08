@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from camoufox_mcp.config import ServerConfig
+from camoufox_mcp.config import DEFAULT_BROWSER_VERSION, ServerConfig
 from tests.helpers import isolate_camoufox_env
 
 if TYPE_CHECKING:
@@ -63,14 +63,20 @@ def pinned_install(data_dir: Path, *, is_active: bool) -> Any:
     Built from the real ``InstalledVersion``/``Version`` classes so ``full_string`` and
     ``relative_path`` are computed by upstream's own code, and synthetic so the test
     never depends on (or mutates) what this machine happens to have installed.
+
+    The version is read off the default pin rather than spelled here: a stand-in naming
+    a build the config no longer pins never matches, and every test using it then
+    fails on a download it was built to forbid. Upstream joins its 2 fields with the
+    first hyphen (``Version.full_string``), so that is where the pin is split.
     """
     from camoufox.multiversion import InstalledVersion
     from camoufox.pkgman import Version
 
+    version, _, build = DEFAULT_BROWSER_VERSION.partition("-")
     return InstalledVersion(
         repo_name="pinned",
-        version=Version(build="beta.28", version="152.0.4"),
-        path=data_dir / "browsers" / "pinned" / "152.0.4-beta.28",
+        version=Version(build=build, version=version),
+        path=data_dir / "browsers" / "pinned" / DEFAULT_BROWSER_VERSION,
         is_active=is_active,
     )
 
