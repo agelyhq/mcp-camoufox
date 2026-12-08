@@ -138,7 +138,10 @@ run there is yours to keep quiet.
 Up to the 152 build there was only 1 world. Our JavaScript executed in the page's own
 realm, a page hooking `window.eval` read our source verbatim, and the boot-time capture
 defeated patches installed after us, not before us. A pinned 152 build still behaves that
-way, which is why the capture stays and why no file in that source names this project.
+way, which is why the capture stays and why no file in that source names this project. It
+is not otherwise the browser it was: under camoufox 0.5.9 it launches without uBlock
+Origin, because that build has no `addons/UBO` folder and 0.5.9 reads the addon from
+there (the start logs a warning naming it).
 
 **Logging a DOM node to the console materialises the driver's injected script.** If page
 code runs `console.log(document.body)`, the driver builds a handle for the console
@@ -153,6 +156,15 @@ anything subscribes to console messages. We could only avoid it by dropping cons
 entirely, which would remove a capability with 302 real calls behind it. Both halves are
 pinned by a test, so that a release closing the hole, or reopening the old one, does not go
 unnoticed.
+
+**A screenshot materialises it too.** Before it captures, the driver reads the viewport
+size, the scroll offset or the full page's size through its injected script, in its own
+utility world, so the first screenshot of a document builds the script even on a page that
+logs nothing, and from then on a root swap delivers the same branded event. Every capture
+the driver offers makes 1 of those reads, and none can be turned off through its API, so
+the only way out would be to give up screenshots. Measured on 159.0-beta.43 and
+pinned by `tests/test_driver_footprint.py`; every other page path is shown not to build
+the script by `tests/test_no_markers.py`, which swaps the root after driving them all.
 
 **File uploads produce untrusted events.** Attaching a file without marking the target is
 only possible through a synthetic `DataTransfer`, so the resulting `input` and `change`

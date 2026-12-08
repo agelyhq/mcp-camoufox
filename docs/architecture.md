@@ -131,7 +131,8 @@ Camoufox delivers those preferences twice: as `CAMOU_PREFS_<n>` environment vari
 `Browser.enable` onto the user branch, where a value equal to the default is dropped. So
 Firefox writes none of them into `prefs.js`, and the same profile launched again without the
 flag has its protections back (measured on browser 159; 152 delivered over Juggler alone and
-kept them in `prefs.js` for good, which a profile it wrote still carries).
+kept them in `prefs.js`, where a profile it wrote keeps them until 1 launch on 159 with the
+flag clears them all, measured).
 
 The console and network monitors are one type twice. Both are a `PreservingLog`: a
 bounded ring of the current document's entries, a second ring holding what the previous
@@ -237,8 +238,11 @@ A caller's script gets there by 2 routes, because the browser's own cannot carry
   runner in `sessions/page_world.py` awaits the value itself and hands back a native
   promise.
 - With uids, the element store compiles the caller's function with the page's own
-  `Function`, reached through the Xray waiver (`pageF` in `dom/js/00_boot.js`), and calls
-  it with its own elements. The result is the page's and is serialized from the driver's
+  `Function`, reached through the Xray waiver at that call and no earlier
+  (`pageFunction` in `dom/js/70_ops.js`): the boot table reads no property of the page's
+  global, so a page accessor on `window.Function` neither sees a boot nor can throw one
+  down (`tests/test_page_function_trap.py`). It then calls the function with its own
+  elements. The result is the page's and is serialized from the driver's
   world, where a DOM object of the page's passes no `instanceof`: the store looks it over
   first through the engine's own view of each object, and answers a result holding a
   node, the document or the window with the marker and the path to it.
@@ -329,11 +333,21 @@ hook costs its own fields and a debug line, never the call.
 
 ## 🔄 Startup and auto-update
 
-Fail-open and non-blocking. `ensure_browser_present` blocks only on a cold install
-where there is no binary at all. The version check and refresh run in a background
-task, throttled to once per 24 hours through a stamp file that only a completed refresh
-writes, so concurrent server starts never queue behind a GitHub request and a network
-failure never prevents startup.
+Fail-open and non-blocking. `ensure_browser_present` blocks only on a cold install with
+nothing to stand in: when the pinned build is absent but an older supported one is
+installed, the start runs on that one, logs both names, and the refresh fetches the pin.
+Never a newer one, since a profile a build has opened refuses every older build. The
+version check and refresh run in a background task, throttled to once per 24 hours
+through a stamp file that only a completed refresh writes, except while the configured
+build is missing, so concurrent server starts never queue behind a GitHub request and a
+network failure never prevents startup. The start also names any bundled addon folder
+the launch build lacks (a 152 build under camoufox 0.5.9 has no `addons/UBO`).
+
+Every launch names its build (`updater/builds.py:launch_build`): the pin, the build
+standing in for it, or under `latest` the newest installed. Unnamed, camoufox 0.5.9
+launches, and downloads if missing, the build its release is stamped with
+(158.0.1-beta.41), whatever is active. For the same reason the fetch child resolves
+`latest` itself, to the newest build offered for the platform, and installs it by name.
 
 Every fetch runs in a child process: `python -m camoufox_mcp.updater.fetch <browser|geoip>`,
 spawned with a copy of the environment (`ServerConfig.child_env`) so it re-derives the same
@@ -344,7 +358,8 @@ never assigns `sys.stdout` or `sys.stderr`: a redirect is process-global whichev
 enters it, and fastmcp 4 suspends between our lifespan's `yield` and the stdio transport's
 claim on fd 1, so a refresh that swapped the streams in that window handed the transport a
 `StringIO` and the server died before its first reply. The parent keeps the local half:
-reading the `browsers/` tree, activating the pinned build (a config write), the stamp.
+reading the `browsers/` tree, activating the build launches select (a config write), the
+stamp.
 Cancelling the refresh at shutdown terminates the child under a deadline, so a black-holed
 download never holds the exit; that wait keeps draining stderr, because asyncio resolves
 `Process.wait()` only once every pipe has reported EOF, and a `StreamReader` paused on an

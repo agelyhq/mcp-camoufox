@@ -15,6 +15,21 @@ earlier release of this server, nor to `CAMOUFOX_BROWSER_VERSION=152.0.4-beta.28
 logins stay with the new browser. Upgrade every server sharing a data dir together, since
 one left on the old release can no longer open what an upgraded one launched.
 
+**The first start after the upgrade downloads browser 159, about 1.3 GB, and no longer
+waits for it.** A server whose pinned build is absent while an older one is installed (152,
+from the previous release) starts on that build, logs a warning naming both, and fetches
+159 in the background, retried at every start until it lands whatever the 24h throttle
+says; sessions launched once it has landed use it. Before, that download ran before the
+MCP `initialize` was answered, so a client's startup timeout killed it and the next start
+began again from 0, and a failed download refused the start with a working 152 on disk. A
+machine with no older build still blocks on the download, as on any first install.
+
+**Pinning `CAMOUFOX_BROWSER_VERSION=152.0.4-beta.28` now loses uBlock Origin.** camoufox
+0.5.9 reads the addon from `<build>/addons/UBO`, and the 152 build has no such folder:
+0.5.4 read it from a folder every build shared. The browser launches without it, and the
+start logs a warning naming the missing folder. On that pin `block_trackers=false` is also
+still written into the profile's `prefs.js`, for good, as before.
+
 ### Changed
 
 - **The default Camoufox build is `159.0-beta.43`** (was `152.0.4-beta.28`), driven by the
@@ -23,7 +38,29 @@ one left on the old release can no longer open what an upgraded one launched.
   because the launcher decides more than the launch. 0.5.9 reads the bundled uBlock Origin
   from the build's own `addons/UBO` and hands `firefox_user_prefs` to the build's
   `camoufox.cfg`, and 0.5.4 did neither. `camoufox` 0.5.9 declares `playwright<1.63`; the
-  bound here stays `<1.61`, the only version the pinned build was validated on.
+  bound here stays `<1.61`, the only version the pinned build was validated on. Upstream
+  pairs 0.5.9 with official 158.0.1-beta.41: 159.0-beta.43 is pinned past that pairing on
+  purpose, validated by this suite, so the launcher's warning that a build "selected
+  explicitly ... may not be compatible" is expected (silenced during the launch), and its
+  advice, `camoufox set --release`, must not be followed.
+- **Every launch names its build, and `latest` means the newest build published.** camoufox
+  0.5.9 launches, and downloads if missing, the build its release is stamped with
+  (`browser-pin.json`: 158.0.1-beta.41) whenever no build is named, whatever is active,
+  and its updater fetches only that one. Left to it, `CAMOUFOX_BROWSER_VERSION=latest`
+  would have meant a build older than this server's default, and a profile 159 had opened
+  would then have refused every launch. The launch now always passes the build:
+  the pin, the older build standing in for it while it downloads, or under `latest` the
+  newest installed build. The fetch child resolves `latest` itself, to the newest build
+  offered for the platform, and installs it by name. Nothing is written into camoufox's
+  own config but the active build, as before.
+- **Cross-site iframes get partitioned storage by default.** Browser 152's `camoufox.cfg`
+  set `network.cookie.cookieBehavior` to 4; browser 159's sets nothing, so it is Firefox's
+  own 5, dynamic first-party isolation: a cross-site iframe (an embedded login, payment or
+  comment widget) gets cookies and `localStorage` partitioned under the top-level site,
+  and `document.hasStorageAccess()` resolves false there. It is a default-branch value, so
+  it applies to every profile, existing ones included. `block_trackers=false` brings
+  unpartitioned cookies back for 1 session, and also removes uBlock Origin and Firefox's
+  tracking protection for it. Pinned by the control arm of `tests/test_block_trackers.py`.
 - **`evaluate` and `wait_for` still read the page's own JavaScript, by a new route.**
   Browser 159 evaluates what the driver sends in a world of its own, a sandbox over the
   page's window: there a global the page defined reads `undefined` without an error, a
@@ -39,7 +76,10 @@ one left on the old release can no longer open what an upgraded one launched.
     (measured). `sessions/page_world.py` awaits the value itself.
   - `evaluate` with uids compiles the caller's function with the page's own `Function`,
     through the Xray waiver, so the 2 forms share `window`. A result holding a DOM node,
-    the document or the window is still refused with the path to it.
+    the document or the window is still refused with the path to it. That `Function` is
+    read at that call only, never when the element store boots: a page accessor on
+    `window.Function` sees no snapshot, read or action of ours, and one that throws breaks
+    `evaluate` with uids alone (`tests/test_page_function_trap.py`).
   - A page's Content-Security-Policy binds neither route: measured under
     `script-src 'nonce-...'` without `'unsafe-eval'`, with the page itself refused both
     `eval` and `Function`.
@@ -91,8 +131,11 @@ one left on the old release can no longer open what an upgraded one launched.
   branch and wrote them into `prefs.js`. Measured on 159.0-beta.43: `prefs.js` names none of
   them after a clean shutdown, and 1 profile launched with the flag then without lets a
   cross-site cookie into its site's own jar the first time and partitions it again the
-  second. A profile browser 152 already launched this way keeps them off: they are in its
-  `prefs.js`, and nothing clears a user value. The uBlock Origin exclusion is unchanged,
+  second. A profile browser 152 already launched this way keeps those values in its
+  `prefs.js` until it is launched on 159 with `block_trackers=false`: that single launch
+  clears every one of them (measured), because 159 then sets the same values as defaults
+  first and Firefox drops a user value equal to the default; every later launch is
+  per-session. The uBlock Origin exclusion is unchanged,
   still per launch; Camoufox now reads that addon from `<build>/addons/UBO`. `navigate`'s
   `block_trackers` description says "for this session" where it said "for this profile, for
   good"; `tests/payload_baseline.json` re-measured (-10 payload chars).
@@ -104,7 +147,19 @@ one left on the old release can no longer open what an upgraded one launched.
   dispatch `__playwright_global_listeners_check__` on the real `window`, exactly once, and
   a listener of the page's receives it; the same swap before the node is logged delivers
   nothing. `tests/test_driver_footprint.py` pins both halves from a page that tallies its
-  own realm, and the refusal to subscribe to `filechooser` stands for the same event.
+  own realm, and the refusal to subscribe to `filechooser` stands for the same event. A
+  screenshot builds the same script, on a page that logs nothing: the driver reads the
+  viewport size and the scroll offset through it, in its utility world, and no viewport is
+  emulated to skip that read. After any screenshot a root swap gets the event (measured,
+  pinned in the same file). `tests/test_no_markers.py` now reads that event too, after
+  every other page path, because on 159 the page's hooks it watched cannot see the
+  script; `tests/test_driver_footprint.py` refuses the driver calls that build an element
+  handle by name, anywhere under `src/`.
+- **The suite's boundary probes moved to the element store's world.**
+  `tests/test_observability_boundary.py` installed its hooks through `evaluate`, which on
+  159 runs in the page's world, where the store never resolves a name: its zero counts
+  were 0 by construction. The hooks now go beside the store
+  (`evaluate_in_driver_world`), and each test ends on a control that fires its counter.
 - The suite launches its browsers without any extension unless a test asks for one
   (`tests/helpers.py:isolate_camoufox_env`): neither the bundled uBlock Origin nor the
   cookie banner blocker of `CAMOUFOX_ADDON_URLS`. `CAMOUFOX_BUNDLED_ADDONS=true make test`
