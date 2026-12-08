@@ -14,7 +14,7 @@ navigation, a race the product bounds and does not promise to win:
 as a fixture. So every attempt here is held to what is true at any speed, a result that
 never describes 1 page while naming another, and the action is repeated until the
 browser announces its navigation in time, which is the outcome these tests are about.
-The repeats are capped (``tests/waits.py:OBSERVATION_LOST_ALLOWED``): a product that
+The repeats are capped (``tests/waits.py:LOST_ATTEMPTS_ALLOWED``): a product that
 never waits loses nearly every attempt, and must not pass on the 1 it happens to win.
 The scripted tests pin where the product waits; these pin that it does, in a browser.
 """
@@ -52,6 +52,9 @@ INDEX_TITLE = "MCP Tool Test Pages"
 # Text only 1 of the 2 pages carries: all the text mode has to tell them apart.
 INDEX_ONLY = "Each page is designed to exercise"
 CLICK_ONLY = "Double-click me"
+# How much later than its change event the jump menu navigates: past the moment fill
+# returns, well inside the evidence window the product waits for a request in.
+JUMP_DELAY_MS = 50
 # What a result carries in place of an observation when the tab could not be described:
 # it moved under both reads, or the read lost its document to the navigation. The
 # product bounds its wait for a commit, so a slow enough browser gets either one.
@@ -216,15 +219,22 @@ async def test_observed_click_at_that_navigates_describes_the_live_page(
 async def test_observed_fill_that_navigates_describes_the_live_page(
     client: Client, flask_server: str
 ) -> None:
-    """A select whose change handler navigates: the jump menu plenty of sites ship."""
+    """A select whose change handler navigates: the jump menu plenty of sites ship.
+
+    The handler navigates on a later task, as a jump menu that first records the
+    choice does. Navigating inside the handler let the browser commit before fill
+    returned on an idle machine: an attempt then needed no wait to show the new page,
+    and a product that never waited passed this test.
+    """
     here, there = f"{flask_server}/fill", f"{flask_server}/"
 
     async def pick() -> str:
         await evaluate(
             client,
             PROFILE,
-            "document.getElementById('select-input').addEventListener("
-            "'change', () => { window.location.href = '/'; }) || 'armed'",
+            "document.getElementById('select-input').addEventListener('change', () => {"
+            f" setTimeout(() => {{ window.location.href = '/'; }}, {JUMP_DELAY_MS}); }})"
+            " || 'armed'",
         )
         return tool_text(
             await client.call_tool(
