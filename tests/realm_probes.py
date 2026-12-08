@@ -102,3 +102,51 @@ async def swap_until_answered(client: Client, first_step: int, checks: int) -> d
         if tally["checks"] >= checks:
             break
     return tally
+
+
+# The same branded-event reading on a page that carries no script of its own, armed and
+# driven through ``evaluate``, which runs a caller's script in the page's world: the
+# world a site's listener lives in. For :mod:`tests.test_no_markers`, whose other probes
+# watch the page's hooks and so cannot see an injected script built in the driver's
+# isolated world (159): that script's 1 effect on the page is this event.
+ARM_BRANDED_COUNTER_JS = (
+    "(() => { window.brandedChecks = 0;"
+    f" window.addEventListener('{BRANDED_EVENT}', () => {{ window.brandedChecks++; }});"
+    " return 1; })()"
+)
+SWAP_ROOT_JS = (
+    "(() => { const root = document.documentElement;"
+    " document.removeChild(root); document.appendChild(root); return 1; })()"
+)
+# What builds the injected script on a page that logs: the driver's element handle for
+# the logged node (see tests.test_driver_footprint).
+LOG_NODE_JS = "(() => { console.log(document.body); return 1; })()"
+_READ_BRANDED_JS = "window.brandedChecks"
+
+
+async def branded_checks(client: Client) -> int:
+    return int(await evaluate(client, PROFILE, _READ_BRANDED_JS))
+
+
+async def branded_checks_after_a_swap(client: Client) -> int:
+    """Swap the root once; return the page's count once the detection window has elapsed."""
+    await evaluate(client, PROFILE, SWAP_ROOT_JS)
+    await asyncio.sleep(LEAK_WINDOW_S)
+    return await branded_checks(client)
+
+
+async def swap_until_branded(client: Client, checks: int) -> int:
+    """:func:`swap_until_answered` for the ``evaluate``-armed counter: swap until it holds
+    ``checks`` events or the deadline runs out, and return the count as it stands."""
+    count = await branded_checks(client)
+    for _ in range(int(PROBE_DEADLINE_S / LEAK_WINDOW_S)):
+        await evaluate(client, PROFILE, SWAP_ROOT_JS)
+        count, _ = await poll_until(
+            lambda: branded_checks(client),
+            lambda c: c >= checks,
+            deadline=LEAK_WINDOW_S,
+            interval=PROBE_INTERVAL_S,
+        )
+        if count >= checks:
+            break
+    return count

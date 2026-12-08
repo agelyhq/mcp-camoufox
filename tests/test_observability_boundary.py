@@ -1,28 +1,47 @@
-"""What a page can and cannot observe about the element store, measured not assumed.
+"""What a replaced built-in can and cannot observe about the element store, measured.
 
 00_boot.js captures the built-ins the store needs when it first runs, and calls them
-through saved references ever after. A page that replaces one of them later therefore
-counts nothing, whether the store is walking its own table or an action op is building
-an event, a selection or a file transfer.
+through saved references ever after. A replacement installed later therefore counts
+nothing, whether the store is walking its own table or an action op is building an
+event, a selection or a file transfer.
 
-Both tests patch AFTER a first snapshot, so the store is already booted and the question
-is only about later patches. That is the half the capture can win. What it cannot win is
-stated in `docs/anti-bot.md`: a page that patches BEFORE our first evaluate does see us,
-because our JS runs in the page's own realm, and there is no reachable realm where it
-would not.
+The hooks are installed, and their tallies read, in the world the store runs in
+(``evaluate_in_driver_world``). Up to the 152 build that is the page's own world, so the
+hooks are the page's view. From 159 the driver has an isolated world of its own, which
+the page's patches never reach: there the capture is a second line, and a hook installed
+in the page's world (the ``evaluate`` tool's) would count 0 by construction. Installing
+it beside the store keeps the measurement about the capture itself, on every build, and
+each test ends on a control that calls the hooked name once from that same world, so a
+counter that never fires cannot pass.
+
+Every test patches AFTER a first snapshot, so the store is already booted and the
+question is only about later patches. What the capture cannot win on 152 is stated in
+`docs/anti-bot.md`: a page that patches BEFORE our first evaluate sees us, because there
+our JS runs in the page's own realm. From 159 that patch lands in the page's world, not
+in ours.
 """
 
 from __future__ import annotations
 
-import json
 from typing import TYPE_CHECKING
 
-from tests.helpers import PROFILE, evaluate, extract_uid, tool_text
+import pytest
+
+from tests.helpers import (
+    PROFILE,
+    deps_for,
+    evaluate,
+    evaluate_in_driver_world,
+    extract_uid,
+    tool_text,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from fastmcp import Client
+    from fastmcp import Client, FastMCP
+
+    from camoufox_mcp.tools._base import ToolDeps
 
 # A contenteditable the probe page does not carry, so the getSelection/createRange
 # branch of prepareFill is exercised. Added before the hooks so page setup is not
@@ -71,8 +90,8 @@ HOOK_UNCAPTURED_JS = """
 
 # The array and iterator methods the selector path used to reach for: `filter` and
 # `slice` to narrow a match set, `sort` to put a union back in document order, `push`
-# to collect, and the iterator behind every `for...of`. All of them belong to the page,
-# so a page that replaces them after boot counts one hit per element examined -- on the
+# to collect, and the iterator behind every `for...of`. All of them resolve at call time,
+# so a replacement installed after boot counts one hit per element examined -- on the
 # path behind `find` and behind every selector-bound click and fill.
 #
 # Only calls whose receiver holds DOM elements are counted, which is what makes the
@@ -144,8 +163,30 @@ HOOK_CAPTURED_JS = """
 """
 
 
+# The controls: each hooked name called once from the store's world, the way a call site
+# resolving it at call time would.
+CONTROL_UNCAPTURED_JS = "(() => { new Event('control'); return window.__b; })()"
+CONTROL_CAPTURED_JS = "(() => { new Map().entries(); return window.__s.entries; })()"
+CONTROL_COLLECTION_JS = (
+    "(() => { [document.body].filter(() => true); return window.__c.filter; })()"
+)
+
+
+@pytest.fixture
+def deps(data_dir: Path, monkeypatch: pytest.MonkeyPatch) -> ToolDeps:
+    """The server's own dependencies, so a test can instrument the store's world."""
+    return deps_for(monkeypatch, data_dir)
+
+
+@pytest.fixture
+def mcp_server(deps: ToolDeps) -> FastMCP:
+    from camoufox_mcp.bootstrap import build_server
+
+    return build_server(deps.config, deps)
+
+
 async def test_globals_replaced_after_boot_are_not_observed(
-    client: Client, tmp_path: Path, flask_server: str
+    client: Client, deps: ToolDeps, tmp_path: Path, flask_server: str
 ) -> None:
     """A page that replaces these globals after boot counts nothing.
 
@@ -169,7 +210,7 @@ async def test_globals_replaced_after_boot_are_not_observed(
     rich = extract_uid(snap, "Rich notes")
     attachment = extract_uid(snap, "Attachment")
 
-    assert await evaluate(client, PROFILE, HOOK_UNCAPTURED_JS) == "1"
+    assert await evaluate_in_driver_world(deps, HOOK_UNCAPTURED_JS) == 1
 
     upload = tmp_path / "boundary.txt"
     upload.write_bytes(b"boundary")
@@ -181,12 +222,13 @@ async def test_globals_replaced_after_boot_are_not_observed(
         result = tool_text(await client.call_tool(name, args))
         assert not result.startswith(("Error:", "Timeout:")), f"{name}: {result}"
 
-    seen = json.loads(await evaluate(client, PROFILE, "window.__b"))
-    assert seen == [], f"the page observed our calls through replaced globals: {seen}"
+    seen = await evaluate_in_driver_world(deps, "window.__b")
+    assert seen == [], f"our calls went through replaced globals: {seen}"
+    assert await evaluate_in_driver_world(deps, CONTROL_UNCAPTURED_JS) == ["Event:control"]
 
 
 async def test_the_store_walks_its_own_table_through_captured_primitives(
-    client: Client, flask_server: str
+    client: Client, deps: ToolDeps, flask_server: str
 ) -> None:
     """The other half: the table walk itself reveals nothing to a later patch.
 
@@ -200,18 +242,19 @@ async def test_the_store_walks_its_own_table_through_captured_primitives(
     snap = tool_text(await client.call_tool("snapshot", {"profile": PROFILE}))
     button = extract_uid(snap, "Probe button")
 
-    assert await evaluate(client, PROFILE, HOOK_CAPTURED_JS) == "1"
+    assert await evaluate_in_driver_world(deps, HOOK_CAPTURED_JS) == 1
 
     tool_text(await client.call_tool("snapshot", {"profile": PROFILE}))
     tool_text(await client.call_tool("get_element", {"profile": PROFILE, "uid": button}))
     tool_text(await client.call_tool("snapshot", {"profile": PROFILE}))
 
-    counts = json.loads(await evaluate(client, PROFILE, "window.__s"))
+    counts = await evaluate_in_driver_world(deps, "window.__s")
     assert counts == {"iterator": 0, "entries": 0, "connected": 0}, counts
+    assert await evaluate_in_driver_world(deps, CONTROL_CAPTURED_JS) == 1
 
 
-async def test_the_selector_path_collects_matches_without_the_pages_array_methods(
-    client: Client, flask_server: str
+async def test_the_selector_path_collects_matches_without_replaced_array_methods(
+    client: Client, deps: ToolDeps, flask_server: str
 ) -> None:
     """The third half, and the one that was missing: `find` and selector-bound actions.
 
@@ -228,7 +271,7 @@ async def test_the_selector_path_collects_matches_without_the_pages_array_method
     await client.call_tool("navigate", {"url": f"{flask_server}/probe", "profile": PROFILE})
     tool_text(await client.call_tool("snapshot", {"profile": PROFILE}))
 
-    assert await evaluate(client, PROFILE, HOOK_COLLECTION_JS) == "1"
+    assert await evaluate_in_driver_world(deps, HOOK_COLLECTION_JS) == 1
 
     for name, args in (
         ("find", {"profile": PROFILE, "css": "button:has-text('Probe'), h2, input"}),
@@ -240,5 +283,6 @@ async def test_the_selector_path_collects_matches_without_the_pages_array_method
         result = tool_text(await client.call_tool(name, args))
         assert not result.startswith(("Error:", "Timeout:")), f"{name}: {result}"
 
-    counts = json.loads(await evaluate(client, PROFILE, "window.__c"))
+    counts = await evaluate_in_driver_world(deps, "window.__c")
     assert counts == dict.fromkeys(counts, 0), counts
+    assert await evaluate_in_driver_world(deps, CONTROL_COLLECTION_JS) == 1

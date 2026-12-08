@@ -46,6 +46,8 @@ TYPING_FAILED = "Error: CredentialError: typing the credential failed: ValueErro
 TRAP_STATE = "document.documentElement.getAttribute('data-trap')"
 # The trap throws once the field holds 3 characters, so a sprung one stopped typing there.
 TRAP_THRESHOLD = 3
+# The first Firefox major whose driver evaluates in a world of its own.
+ISOLATED_WORLD_MAJOR = 159
 # How many characters each box of the one-time-code widget holds.
 BOX_LENGTHS = (
     "(() => { const out = []; const boxes = document.querySelectorAll('.box');"
@@ -199,11 +201,12 @@ async def test_a_trap_on_the_focus_check_never_gets_the_typed_value_out(
 ) -> None:
     """The page replaces a getter the focus check reads, to throw with the field's content.
 
-    The check runs in the driver's own world, which Camoufox keeps out of the page's
-    reach: the trap stays armed and the field is filled. On a build whose driver shares
-    the page's world (152.0.4-beta.28) the trap is sprung, and typing stops there on an
-    error naming its type alone. The page says which of the 2 happened, so neither is
-    assumed, and in both nothing it threw reaches the result or the log.
+    From 159 the check runs in the driver's own world, which Camoufox keeps out of the
+    page's reach: the trap must stay armed and the field be filled in full, so a check
+    routed back through the page's world fails here. On a build whose driver shares the
+    page's world (152.0.4-beta.28) the trap may be sprung, and typing then stops on an
+    error naming its type alone. The page says which happened, and on every build
+    nothing it threw reaches the result or the log.
     """
     async with Client(world.server(monkeypatch, data_dir)) as client:
         await goto_and_find(client, f"{flask_server}/hostile?mode=throw", "test", "Decoy")
@@ -215,12 +218,25 @@ async def test_a_trap_on_the_focus_check_never_gets_the_typed_value_out(
         "armed": ("ok", [len(HOSTILE_PASSWORD), 0]),
         "sprung": (TYPING_FAILED, [TRAP_THRESHOLD, 0]),
     }
-    assert trap in outcomes, trap
+    allowed = {"armed"} if _driver_world_is_isolated() else set(outcomes)
+    assert trap in allowed, (trap, result, lengths)
     assert (result, json.loads(lengths)) == outcomes[trap], (trap, result, lengths)
     log = (data_dir / "logs" / "test.jsonl").read_text(encoding="utf-8")
     for channel in (result, log):
         assert "leak:" not in channel
         assert HOSTILE_PASSWORD[:3] not in channel
+
+
+def _driver_world_is_isolated() -> bool:
+    """Whether the build under test gives the driver a world of its own (159 on).
+
+    Read off the config this test's server was built from: an unpinned server chases the
+    newest build, which is past that line.
+    """
+    from camoufox_mcp.config import ServerConfig
+
+    version = ServerConfig.from_env().browser_version
+    return version is None or int(version.split(".", 1)[0]) >= ISOLATED_WORLD_MAJOR
 
 
 async def test_a_get_form_never_shows_the_secret_through_the_network_tools(

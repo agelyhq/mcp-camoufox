@@ -15,7 +15,7 @@ this project's own default addon is dropped and Camoufox's bundled uBlock Origin
 excluded, and the browser's own records are read back to prove it rather than trusting the
 setting. That leaves this server, the page's own script and the driver as the only things
 able to write to the page: the HTML parser is kept out by arming the probes on a finished
-document only, and the one driver-level artifact this server cannot prevent is pinned in
+document only, and the driver-level artifacts this server cannot prevent are pinned in
 :mod:`tests.test_driver_footprint`.
 """
 
@@ -36,6 +36,12 @@ from tests.probes import (
     probes_after_the_leak_window,
     probes_when,
     touched,
+)
+from tests.realm_probes import (
+    ARM_BRANDED_COUNTER_JS,
+    LOG_NODE_JS,
+    branded_checks_after_a_swap,
+    swap_until_branded,
 )
 
 if TYPE_CHECKING:
@@ -64,7 +70,7 @@ def mcp_server(data_dir: Path, monkeypatch: pytest.MonkeyPatch) -> FastMCP:
     return probe_server(monkeypatch, data_dir)
 
 
-async def _drive_every_page_path(client: Client, upload: str) -> None:
+async def _drive_every_page_path(client: Client, upload: str, *, screenshots: bool = True) -> None:
     snap = tool_text(await client.call_tool("snapshot", {"profile": PROFILE}))
     button = extract_uid(snap, "Probe button")
     text = extract_uid(snap, "Full name")
@@ -114,6 +120,8 @@ async def _drive_every_page_path(client: Client, upload: str) -> None:
         ("get_html", {"profile": PROFILE, "mode": "text"}),
     ]
     for name, args in calls:
+        if name == "screenshot" and not screenshots:
+            continue
         result = await client.call_tool(name, args)
         if name != "screenshot":
             text_result = tool_text(result)
@@ -161,6 +169,41 @@ async def test_no_markers_on_any_page_path(
     # browser saying which extensions it held, and every verdict above is about us only if
     # the answer is none.
     assert await extensions_after_closing(client, data_dir) == []
+
+
+async def test_no_page_path_builds_the_injected_script(
+    client: Client, tmp_path: Path, flask_server: str
+) -> None:
+    """No path but a screenshot builds the driver's injected script: a root swap goes unanswered.
+
+    The probes of the test above watch the page's own hooks, which is where that script
+    showed up while the driver shared the page's world (152). From 159 it is built in the
+    driver's isolated world and those hooks never see it, so this reads the 1 effect it
+    still has on the page: the branded event it dispatches on window when the root
+    element is swapped. A path that ever built an element handle (a ``locator()``, a
+    ``query_selector``, a ``filechooser`` subscription) would get the swap answered.
+    Screenshots are left out because they do build it, through the driver's own viewport
+    read, which :mod:`tests.test_driver_footprint` pins.
+
+    The control runs on the same page, after the verdict: a logged node builds the
+    script, and from then on 1 swap is answered by exactly 1 event.
+    """
+    await open_page(client, f"{flask_server}/probe")
+    assert await evaluate(client, PROFILE, ARM_BRANDED_COUNTER_JS) == "1"
+    upload = tmp_path / "marker-free.txt"
+    upload.write_bytes(b"marker free upload")
+    await _drive_every_page_path(client, str(upload), screenshots=False)
+
+    assert await branded_checks_after_a_swap(client) == 0, (
+        "a root swap was answered by the driver's branded event: a path above built "
+        "the injected script"
+    )
+
+    assert await evaluate(client, PROFILE, LOG_NODE_JS) == "1"
+    assert await swap_until_branded(client, checks=1) == 1, (
+        "control: a logged node did not get the root swap answered, so the reading "
+        "above could not have seen the injected script either"
+    )
 
 
 async def test_the_extension_measurement_detects_camoufoxs_own_addon(

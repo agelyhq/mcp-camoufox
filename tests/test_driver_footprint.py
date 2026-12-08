@@ -1,4 +1,4 @@
-"""The one page-visible artifact this server cannot prevent, pinned on purpose.
+"""The page-visible artifacts this server cannot prevent, pinned on purpose.
 
 :mod:`tests.test_no_markers` claims our own footprint is empty. That claim has a
 driver-level boundary, and this module measures where it sits instead of assuming it.
@@ -12,13 +12,16 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from tests.helpers import open_page
+from tests.helpers import PROFILE, evaluate, open_page
 from tests.probes import probe_server
 from tests.realm_probes import (
+    ARM_BRANDED_COUNTER_JS,
     SELFTEST_EVENT,
+    branded_checks_after_a_swap,
     page_runs,
     page_tally_after_the_leak_window,
     swap_until_answered,
+    swap_until_branded,
 )
 
 if TYPE_CHECKING:
@@ -32,6 +35,37 @@ FILE_CHOOSER_METHODS = frozenset({"expect_file_chooser", "wait_for_file_chooser"
 # What a tool may reach through ``Page.raw`` (CLAUDE.md, "Nothing we do is written to
 # the page"): the input devices, the capture, and the two navigation waits.
 RAW_ALLOWED = frozenset({"mouse", "keyboard", "screenshot", "goto", "wait_for_load_state"})
+# Driver calls that resolve an element through a handle (CLAUDE.md, "Banned repo-wide"),
+# plus the ElementHandle-only actions. ``get_by_*`` is matched by prefix in the test.
+ELEMENT_HANDLE_CALLS = frozenset(
+    {
+        "locator",
+        "frame_locator",
+        "query_selector",
+        "query_selector_all",
+        "eval_on_selector",
+        "eval_on_selector_all",
+        "wait_for_selector",
+        "wait_for_function",
+        "as_element",
+        "bounding_box",
+        "content_frame",
+        "owner_frame",
+        "scroll_into_view_if_needed",
+        "select_text",
+        "set_checked",
+        "set_input_files",
+        "wait_for_element_state",
+        "dispatch_event",
+        "select_option",
+        "input_value",
+        "inner_html",
+        "inner_text",
+        "text_content",
+        "get_attribute",
+    }
+)
+EVALUATE_HANDLE_MODULES = frozenset({"dom/registry.py", "sessions/page.py"})
 
 
 def _modules() -> list[tuple[Path, ast.Module]]:
@@ -117,6 +151,32 @@ async def test_a_page_logged_node_leaves_the_page_one_branded_event(
     )
 
 
+async def test_a_screenshot_leaves_the_page_one_branded_event(
+    client: Client, flask_server: str
+) -> None:
+    """A screenshot builds the driver's injected script too, on a page that logs nothing.
+
+    Before it captures, the driver reads the viewport size, the scroll offset or the full
+    page's size through ``waitForFunctionValueInUtility``, which instantiates the injected
+    script in its utility world before it evaluates anything (coreBundle.js
+    ``_originalViewportSize``, ``_fullPageSize``, and the Firefox ``takeScreenshot`` ->
+    ``waitForFunctionExpression`` -> ``injectedScript()``). Measured on 159.0-beta.43:
+    before the capture a root swap is unanswered, after it the page receives the branded
+    event. Every capture path makes 1 of those reads and none can be turned off through
+    the API, so it is pinned here rather than refused: the day a swap after a screenshot
+    goes unanswered, docs/anti-bot.md can tighten.
+    """
+    await open_page(client, f"{flask_server}/probe")
+    assert await evaluate(client, PROFILE, ARM_BRANDED_COUNTER_JS) == "1"
+    assert await branded_checks_after_a_swap(client) == 0, "a swap was answered before any capture"
+
+    await client.call_tool("screenshot", {"profile": PROFILE})
+
+    assert await swap_until_branded(client, checks=1) == 1, (
+        "a root swap after a screenshot is no longer answered: tighten docs/anti-bot.md"
+    )
+
+
 def test_nothing_under_src_subscribes_to_the_file_chooser() -> None:
     """The one driver event this server refuses on purpose, kept refused by reading the source.
 
@@ -163,3 +223,27 @@ def test_page_raw_reaches_only_the_allowed_driver_surface() -> None:
         )
     )
     assert used, "no page.raw access found under src: the walk is not seeing the code"
+
+
+def test_nothing_under_src_reaches_an_element_handle_api() -> None:
+    """The banned driver calls, refused by name wherever they are reached from.
+
+    Each of these builds or acts through an element handle, whose construction
+    instantiates the driver's injected script: on 159 that script lives in the driver's
+    isolated world, so the page's hooks never see it and only the branded event of a
+    root swap gives it away (:mod:`tests.test_no_markers`). The rule is CLAUDE.md's
+    "Banned repo-wide" list, read from every module's AST so it holds on the wrapped
+    Playwright page too, not only behind ``Page.raw``. ``evaluate_handle`` is the
+    exception that builds the element store, and it is pinned to the 2 modules that do
+    that: the registry, and the ``Page`` method the registry calls it through.
+    """
+    hits = _attribute_hits(
+        lambda node: node.attr in ELEMENT_HANDLE_CALLS or node.attr.startswith("get_by_")
+    )
+    assert hits == [], f"an element-handle call is under src: {hits}"
+    handle_sites = {hit.split(":")[0] for hit in _attribute_hits(_is_evaluate_handle)}
+    assert handle_sites == EVALUATE_HANDLE_MODULES, handle_sites
+
+
+def _is_evaluate_handle(node: ast.Attribute) -> bool:
+    return node.attr == "evaluate_handle"
