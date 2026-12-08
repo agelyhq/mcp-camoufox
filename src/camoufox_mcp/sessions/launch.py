@@ -89,10 +89,13 @@ def build_launch_kwargs(
 ) -> dict[str, Any]:
     """Translate config + resolved session options into Camoufox launch kwargs.
 
-    Always-on: ``persistent_context=True`` and a private ``env`` copy. ``geoip`` is
-    forced ``True`` whenever a proxy is configured (Camoufox leaks a warning
-    otherwise). ``headless`` uses the per-session override when supplied, else the
-    server-wide ``config.headless`` default. ``humanize`` is only sent when
+    Always-on: ``persistent_context=True``, a private ``env`` copy and
+    ``main_world_eval=True``. The last one only makes the ``mw:`` prefix available: it
+    costs the page nothing until a caller's script is sent with it, and without it that
+    script could not read a single variable of the page (``sessions/page_world.py``).
+    ``geoip`` is forced ``True`` whenever a proxy is configured (Camoufox leaks a
+    warning otherwise). ``headless`` uses the per-session override when supplied, else
+    the server-wide ``config.headless`` default. ``humanize`` is only sent when
     ``config.humanize`` is set, and ``browser`` only when a build is pinned.
     ``exclude_addons`` is sent when EITHER ``CAMOUFOX_BUNDLED_ADDONS`` is off or the
     session was created with ``block_trackers=False``, and then names every member of
@@ -126,6 +129,7 @@ def build_launch_kwargs(
         "block_images": opts.block_images,
         "block_webrtc": opts.block_webrtc,
         "env": config.launch_env(),
+        "main_world_eval": True,
     }
     if config.humanize is not None:
         kwargs["humanize"] = config.humanize

@@ -271,3 +271,17 @@ def test_virtual_display_stays_linux_only(data_dir: Path, monkeypatch: pytest.Mo
     monkeypatch.setattr(launch, "IS_LINUX", False)
     with pytest.raises(ValueError, match="requires Linux"):
         _kwargs(data_dir, monkeypatch, CAMOUFOX_HEADLESS="virtual")
+
+
+@pytest.mark.parametrize("block_trackers", [None, False])
+def test_the_page_world_is_reachable_in_every_launch(
+    data_dir: Path, monkeypatch: pytest.MonkeyPatch, block_trackers: bool | None
+) -> None:
+    """Without the switch a caller's script cannot read one variable the page defined.
+
+    It is not an option: ``evaluate`` and ``wait_for`` address the page's own world in
+    every session, and a browser launched without it refuses each of those calls.
+    """
+    kwargs = _kwargs(data_dir, monkeypatch, block_trackers=block_trackers)
+
+    assert kwargs["main_world_eval"] is True

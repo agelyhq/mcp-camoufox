@@ -11,6 +11,7 @@ from camoufox_mcp.sessions.errors import (
     UnknownDialogActionError,
 )
 from camoufox_mcp.sessions.network import NetworkMonitor
+from camoufox_mcp.sessions.page_world import in_page_world
 from camoufox_mcp.sessions.teardown import TAB_CLOSE_TIMEOUT
 
 if TYPE_CHECKING:
@@ -71,7 +72,16 @@ class Page:
         return await self._page.title()
 
     async def evaluate(self, expression: str, arg: Any = None) -> Any:
+        """Run one of OUR expressions, in the driver's world: not the page's from 159 on."""
         return await self._page.evaluate(expression, arg)
+
+    async def evaluate_in_page(self, script: str) -> Any:
+        """Run a CALLER's script in the page's own world, where its variables live.
+
+        The 2 worlds, and why a caller's script needs this one, are in
+        :mod:`camoufox_mcp.sessions.page_world`.
+        """
+        return await self._page.evaluate(in_page_world(script))
 
     async def evaluate_handle(self, expression: str, arg: Any = None) -> JSHandle:
         return await self._page.evaluate_handle(expression, arg)
