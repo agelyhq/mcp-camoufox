@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from camoufox_mcp.dom import tap_key
 from camoufox_mcp.tools._base import get_page, get_session, tool
 
 if TYPE_CHECKING:
@@ -21,5 +22,7 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
         """
         session = await get_session(deps, profile)
         page = get_page(session)
-        await page.raw.keyboard.press(key)
+        # Not the driver's own press: its release would wait for the page to have
+        # handled the key, and the browser repeats a key held that long (dom/keys.py).
+        await tap_key(page.raw.keyboard, key)
         return f"Pressed {key}"

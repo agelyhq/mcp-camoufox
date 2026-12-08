@@ -77,14 +77,19 @@ class FakeHandle:
 
 
 class FakeKeyboard:
+    """The 3 driver calls ``dom/keys.py`` makes, recorded in the order they were made."""
+
     def __init__(self) -> None:
         self.events: list[tuple[str, str]] = []
 
-    async def press(self, key: str) -> None:
-        self.events.append(("press", key))
+    async def down(self, key: str) -> None:
+        self.events.append(("down", key))
 
-    async def type(self, text: str) -> None:
-        self.events.append(("type", text))
+    async def up(self, key: str) -> None:
+        self.events.append(("up", key))
+
+    async def insert_text(self, text: str) -> None:
+        self.events.append(("insert_text", text))
 
 
 class FakeMouse:
