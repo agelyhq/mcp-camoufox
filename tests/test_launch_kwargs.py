@@ -247,13 +247,6 @@ def test_browser_build_is_pinned_by_default(
     assert _kwargs(data_dir, monkeypatch)["browser"] == DEFAULT_BROWSER_VERSION
 
 
-@pytest.mark.parametrize("value", ["latest", "", "LATEST"])
-def test_browser_pin_can_be_opted_out(
-    value: str, data_dir: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    assert "browser" not in _kwargs(data_dir, monkeypatch, CAMOUFOX_BROWSER_VERSION=value)
-
-
 def test_browser_pin_is_overridable(data_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     kwargs = _kwargs(data_dir, monkeypatch, CAMOUFOX_BROWSER_VERSION="135.0.1-beta.24")
     assert kwargs["browser"] == "135.0.1-beta.24"

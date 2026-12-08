@@ -3,6 +3,8 @@ from __future__ import annotations
 import sys
 from typing import TYPE_CHECKING, Any
 
+from camoufox_mcp.updater.builds import launch_build
+
 if TYPE_CHECKING:
     from pathlib import Path
 
@@ -27,11 +29,12 @@ IS_LINUX = sys.platform.startswith("linux")
 # already carries the two upstream fixes: a missed hit-renderer acknowledgement still
 # wedges a process-global dispatch chain permanently, with no upstream timeline. It has
 # happened in production, not only under test: one click_at ran for 2,004,856 ms.
-# When enabled, the value MUST reach Camoufox as a float. Camoufox decides whether
+# When enabled, the value reaches Camoufox as a float. Camoufox up to 0.5.4 decided whether
 # ``humanize`` carries a max cursor-travel time with ``isinstance(humanize, (int,
-# float))`` and never excludes bool, which subclasses int, so a plain ``True`` forwards
+# float))`` and never excluded bool, which subclasses int, so a plain ``True`` forwarded
 # ``humanize:maxTime = true``, which Firefox rejects outright ("Value for key
-# 'humanize:maxTime' is not a double"). Still true of camoufox 0.5.4.
+# 'humanize:maxTime' is not a double"). From 0.5.9 upstream excludes bool and casts to
+# float itself; our own conversion stays, so the guarantee does not depend on upstream.
 
 # Every protection that can block or neuter a tracker request, turned off. Sent ONLY when
 # a session is created with ``block_trackers=False``.
@@ -48,8 +51,12 @@ IS_LINUX = sys.platform.startswith("linux")
 #
 # That replaces what 152.0.4-beta.28 did under camoufox 0.4.11: Juggler alone, on the user
 # branch, so Firefox wrote the 4 keys that differed from its defaults into ``prefs.js`` and
-# the profile kept its protections off for good. A profile such a build already wrote them
-# into still carries them, since nothing here clears a user value.
+# the profile kept its protections off for good. A profile such a build wrote them into
+# keeps them until it is launched on 159 WITH the flag: the same values then arrive as
+# defaults first, Firefox drops each user value equal to its default, and prefs.js names
+# none of the 7 afterwards (measured). Whether a launch WITHOUT the flag keeps them is not
+# stable (1 run dropped the cookie key and kept ``annotate_channels``), so nothing here
+# relies on it. A 152 pin still delivers them over Juggler alone, for good.
 #
 # With ``prefs.js`` empty, the effect is read as behaviour (tests/test_block_trackers.py):
 # ``network.cookie.cookieBehavior=0`` against the build's default, which is Firefox's own 5
@@ -97,7 +104,9 @@ def build_launch_kwargs(
     ``geoip`` is forced ``True`` whenever a proxy is configured (Camoufox leaks a
     warning otherwise). ``headless`` uses the per-session override when supplied, else
     the server-wide ``config.headless`` default. ``humanize`` is only sent when
-    ``config.humanize`` is set, and ``browser`` only when a build is pinned.
+    ``config.humanize`` is set. ``browser`` always names a build unless
+    ``CAMOUFOX_BINARY`` does (``updater.builds.launch_build``): left out, camoufox 0.5.9
+    launches the build it was released with, not the one this server chose.
     ``exclude_addons`` is sent when EITHER ``CAMOUFOX_BUNDLED_ADDONS`` is off or the
     session was created with ``block_trackers=False``, and then names every member of
     Camoufox's own default set rather than one addon, so the setting keeps meaning
@@ -134,8 +143,9 @@ def build_launch_kwargs(
     }
     if config.humanize is not None:
         kwargs["humanize"] = config.humanize
-    if config.browser_version:
-        kwargs["browser"] = config.browser_version
+    build = launch_build(config)
+    if build:
+        kwargs["browser"] = build
     if opts.fingerprint_os:
         kwargs["os"] = opts.fingerprint_os
     if opts.locale:
