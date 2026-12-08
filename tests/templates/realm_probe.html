@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Realm Probe Test</title>
+  <script>
+    // Everything here runs in the PAGE's own realm, the way a site's script does, and
+    // before anything else on the page. It is the page that watches, so what it tallies
+    // is what a site could see, whichever world the automation evaluates in.
+    (() => {
+      const BRANDED = '__playwright_global_listeners_check__';
+      const SELFTEST = 'realm-probe-selftest';
+      const tally = { listeners: [], mo: 0, checks: 0, swaps: 0, ran: [] };
+      // The tally lives in an attribute: the DOM is the one thing every world reads.
+      const publish = () => document.documentElement.setAttribute(
+        'data-realm-probe', JSON.stringify(tally));
+
+      const OrigMO = window.MutationObserver;
+      window.MutationObserver = function (cb) { tally.mo++; publish(); return new OrigMO(cb); };
+      const add = EventTarget.prototype.addEventListener;
+      EventTarget.prototype.addEventListener = function (type, fn, opts) {
+        try { if (this === window) { tally.listeners.push(String(type)); publish(); } } catch (e) { /* ignore */ }
+        return add.call(this, type, fn, opts);
+      };
+      // Registered through the saved native, so the page's own 2 listeners are not tallied.
+      add.call(window, BRANDED, () => { tally.checks++; publish(); });
+
+      const commands = {
+        string: () => console.log('plain string'),
+        node: () => console.log(document.body),
+        // Takes the root element out and puts it back: the one mutation the driver's
+        // injected script answers by dispatching its branded event on window.
+        swap: () => {
+          const root = document.documentElement;
+          document.removeChild(root);
+          document.appendChild(root);
+          tally.swaps++;
+        },
+        // Each instrument fed the signal it exists to catch, by the page itself.
+        selftest: () => {
+          window.addEventListener(SELFTEST, () => {});
+          new window.MutationObserver(() => {});
+          window.dispatchEvent(new CustomEvent(BRANDED));
+        },
+      };
+      // A command is the fragment up to its first '-', so the same one can run twice.
+      add.call(window, 'hashchange', () => {
+        const name = location.hash.slice(1).split('-')[0];
+        if (!commands[name]) return;
+        commands[name]();
+        tally.ran.push(name);
+        publish();
+      });
+      publish();
+    })();
+  </script>
+</head>
+<body>
+  <h1>Realm Probe Test</h1>
+  <p>This page instruments its own realm and runs a command on each fragment change.</p>
+</body>
+</html>

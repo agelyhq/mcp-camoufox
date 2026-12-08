@@ -11,7 +11,7 @@
 {% if mode == "iframe" %}
 <iframe id="frame" src="/hostile/frame" title="frame"></iframe>
 {% endif %}
-{% if mode == "boxes" %}
+{% if mode in ("boxes", "slowboxes") %}
 <div id="boxes">
   {% for i in range(6) %}<input type="text" class="box" id="box{{ i }}" maxlength="1" aria-label="Digit {{ i }}">{% endfor %}
 </div>
@@ -27,25 +27,47 @@
   if (mode === 'iframe') {
     pw.addEventListener('focus', () => queueMicrotask(() => document.getElementById('frame').focus()));
   }
-  if (mode === 'boxes') {
+  if (mode === 'boxes' || mode === 'slowboxes') {
     const boxes = document.querySelectorAll('.box');
     for (let i = 0; i < boxes.length - 1; i++) {
       boxes[i].addEventListener('input', () => boxes[i + 1].focus());
     }
   }
+  if (mode === 'slowboxes') {
+    // The same widget on a page that takes its time over a key: longer than the 500 ms
+    // after which the browser repeats a key still held down. A repeat would be typed
+    // into the box focus has advanced to by then. The page publishes how long it really
+    // kept the key, so a test knows the widget was slow enough to matter.
+    const BUSY_MS = 700;
+    const root = document.documentElement;
+    document.getElementById('boxes').addEventListener('keydown', (event) => {
+      if (event.repeat) return;
+      const started = performance.now();
+      while (performance.now() - started < BUSY_MS) { /* busy on purpose */ }
+      root.setAttribute('data-busy-ms', String(Math.round(performance.now() - started)));
+    });
+  }
   if (mode === 'typepush') {
     pw.addEventListener('keydown', () => history.pushState(null, '', '/moved-away'), { once: true });
   }
   if (mode === 'throw') {
-    // A getter our focus check reads, replaced to throw with what the field holds.
+    // A getter our focus check reads, replaced to throw with what the field holds. The
+    // trap reports itself in an attribute, armed then sprung: the DOM is the one thing
+    // every JavaScript world reads alike, so the test learns whether the check ever
+    // reached this getter without assuming which world the check runs in.
+    const root = document.documentElement;
     const original = Object.getOwnPropertyDescriptor(Document.prototype, 'activeElement');
     Object.defineProperty(Document.prototype, 'activeElement', {
       configurable: true,
       get() {
-        if (pw.value.length >= 3) throw new Error('leak:' + pw.value);
+        if (pw.value.length >= 3) {
+          root.setAttribute('data-trap', 'sprung');
+          throw new Error('leak:' + pw.value);
+        }
         return original.get.call(this);
       },
     });
+    root.setAttribute('data-trap', 'armed');
   }
 </script>
 {% endblock %}
