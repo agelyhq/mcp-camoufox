@@ -114,6 +114,7 @@ class ServerConfig:
     daemon_ttl_seconds: int
     daemon_lease_interval_seconds: float
     bitwarden: BitwardenConfig | None = None
+    capmonster_key: str | None = None
 
     @property
     def geoip_forced(self) -> bool:
@@ -205,6 +206,7 @@ class ServerConfig:
                 os.getenv("CAMOUFOX_DAEMON_LEASE_INTERVAL")
             ),
             bitwarden=bitwarden_from_env(),
+            capmonster_key=os.getenv("CAMOUFOX_CAPMONSTER_KEY") or None,
         )
 
 

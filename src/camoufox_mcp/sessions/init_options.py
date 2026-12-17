@@ -26,6 +26,7 @@ class SessionInitOptions:
     block_images: bool
     block_webrtc: bool
     block_trackers: bool
+    captcha_solver: bool
     headless: bool | str | None
     keep_alive: bool
 
@@ -41,6 +42,7 @@ class SessionInitOptions:
         block_images: bool | None = None,
         block_webrtc: bool | None = None,
         block_trackers: bool | None = None,
+        captcha_solver: bool | None = None,
         headless: bool | str | None = None,
         keep_alive: bool = False,
     ) -> SessionInitOptions:
@@ -52,6 +54,7 @@ class SessionInitOptions:
             block_images=defaults.block_images if block_images is None else block_images,
             block_webrtc=defaults.block_webrtc if block_webrtc is None else block_webrtc,
             block_trackers=defaults.block_trackers if block_trackers is None else block_trackers,
+            captcha_solver=defaults.captcha_solver if captcha_solver is None else captcha_solver,
             headless=headless,
             keep_alive=keep_alive,
         )

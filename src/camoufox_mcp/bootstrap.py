@@ -11,6 +11,7 @@ from camoufox_mcp.background import start_idle_reaper, start_profile_sweeper, st
 from camoufox_mcp.deadlines import bounded
 from camoufox_mcp.proxy_url import redact_proxy
 from camoufox_mcp.sessions import SessionManager
+from camoufox_mcp.sessions.capmonster_refresh import schedule_capmonster_refresh
 from camoufox_mcp.telemetry import TelemetryLogger, UsageRecord, now_iso
 from camoufox_mcp.tools import register_all_tools
 from camoufox_mcp.tools._base import ToolDeps
@@ -101,12 +102,24 @@ CREDENTIALS
   tell them, do not retry. "refused: ..." is final for that page.
 """
 
+# Appended only when CAMOUFOX_CAPMONSTER_KEY is set: an agent should wait for the
+# background solve rather than abandon the page or try to solve the captcha by hand.
+CAPTCHA_INSTRUCTIONS = """\
+CAPTCHAS
+- reCAPTCHA, hCaptcha and Turnstile are solved automatically in the background when a page
+  shows one; wait and reload rather than trying to solve it yourself. Pass
+  navigate(captcha_solver=false) to opt a profile out.
+"""
+
 
 def server_instructions(config: ServerConfig) -> str:
-    """The instructions this configuration advertises, the credential block only when opted in."""
-    if config.bitwarden is None:
-        return SERVER_INSTRUCTIONS
-    return SERVER_INSTRUCTIONS + "\n" + CREDENTIAL_INSTRUCTIONS
+    """The instructions this configuration advertises; opt-in blocks only when configured."""
+    parts = [SERVER_INSTRUCTIONS]
+    if config.bitwarden is not None:
+        parts.append(CREDENTIAL_INSTRUCTIONS)
+    if config.capmonster_key is not None:
+        parts.append(CAPTCHA_INSTRUCTIONS)
+    return "\n".join(parts)
 
 
 def build_deps(config: ServerConfig) -> ToolDeps:
@@ -204,6 +217,7 @@ def build_server(config: ServerConfig, deps: ToolDeps | None = None) -> FastMCP:
         _log_server_start(config, telemetry)
         await ensure_browser_present(config)
         refresh = schedule_refresh(config)
+        capmonster = schedule_capmonster_refresh(config)
         # Expired vault keys are locked and forgotten even when no tool touches them.
         expiry = asyncio.create_task(credentials.keep_expiry()) if credentials is not None else None
         reaper = start_idle_reaper(config, sessions)
@@ -220,6 +234,10 @@ def build_server(config: ServerConfig, deps: ToolDeps | None = None) -> FastMCP:
                 refresh.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await refresh
+            if capmonster is not None:
+                capmonster.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await capmonster
             await stop_task(sweeper)
             await stop_task(reaper)
             await sessions.shutdown()
@@ -247,6 +265,9 @@ def _log_server_start(config: ServerConfig, telemetry: TelemetryLogger) -> None:
     if config.bitwarden is not None:
         # Only when opted in, so an unconfigured record stays exactly as it was.
         args["credentials"] = True
+    if config.capmonster_key is not None:
+        # A bool, never the key: the record must say captcha solving is on, not what key.
+        args["captcha"] = True
     telemetry.log(
         UsageRecord(
             ts=now_iso(),

@@ -17,3 +17,7 @@ class SessionDefaults:
     # tracking protection as camoufox ships it). No environment variable feeds it --
     # CAMOUFOX_BUNDLED_ADDONS is a different lever with a different meaning.
     block_trackers: bool = True
+    # Opt a session out of CapMonster captcha solving. Like block_trackers, no environment
+    # variable feeds it: the server-wide on/off is the presence of CAMOUFOX_CAPMONSTER_KEY,
+    # and this per-profile switch only ever subtracts (True does nothing without the key).
+    captcha_solver: bool = True
