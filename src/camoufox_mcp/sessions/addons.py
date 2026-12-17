@@ -23,7 +23,7 @@ def _url_cache_key(url: str) -> str:
     return hashlib.sha256(url.encode()).hexdigest()[:16]
 
 
-def _download_sync(url: str, dest: Path) -> None:
+def download_sync(url: str, dest: Path) -> None:
     """Fetch one XPI to ``dest``, under a deadline, and only ever whole.
 
     The bytes land in a sibling ``.part`` file and are renamed into place at the end,
@@ -40,7 +40,7 @@ def _download_sync(url: str, dest: Path) -> None:
         partial.unlink(missing_ok=True)
 
 
-def _extract_xpi(xpi_path: Path, dest_dir: Path) -> None:
+def extract_xpi(xpi_path: Path, dest_dir: Path) -> None:
     if dest_dir.exists():
         shutil.rmtree(dest_dir)
     dest_dir.mkdir(parents=True)
@@ -67,10 +67,10 @@ async def prepare_addons(
         try:
             if not xpi_path.exists():
                 logger.info("Downloading addon: %s", url)
-                await asyncio.to_thread(_download_sync, url, xpi_path)
+                await asyncio.to_thread(download_sync, url, xpi_path)
 
             extract_dir = tmp / key
-            await asyncio.to_thread(_extract_xpi, xpi_path, extract_dir)
+            await asyncio.to_thread(extract_xpi, xpi_path, extract_dir)
             addon_dirs.append(str(extract_dir))
         except Exception:
             logger.warning("Failed to load addon %s", url, exc_info=True)
