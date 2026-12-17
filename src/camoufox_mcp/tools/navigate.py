@@ -32,6 +32,7 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
         block_images: bool | None = None,
         block_webrtc: bool | None = None,
         block_trackers: bool | None = None,
+        captcha_solver: bool | None = None,
         headless: str | None = None,
         keep_alive: bool = False,
         retention_days: RetentionDays = None,
@@ -51,6 +52,8 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             locale: e.g. "en-US".
             block_trackers: Default true. false turns uBlock Origin and Firefox tracking
                 protection off for this session (for good on a browser 152 pin).
+            captcha_solver: Default true when CAMOUFOX_CAPMONSTER_KEY is set; false disables
+                automatic captcha solving for this profile (first launch only).
             headless: "true" (invisible), "false" (a real window, needs a desktop GL
                 stack) or "virtual" (invisible via Xvfb, Linux only).
             keep_alive: true exempts this profile from the idle close.
@@ -74,6 +77,7 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             block_images=block_images,
             block_webrtc=block_webrtc,
             block_trackers=block_trackers,
+            captcha_solver=captcha_solver,
             headless=parse_headless(headless, unset=None),
             keep_alive=keep_alive or None,
         )
@@ -85,6 +89,7 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             block_images=block_images,
             block_webrtc=block_webrtc,
             block_trackers=block_trackers,
+            captcha_solver=captcha_solver,
             headless=headless,
             # False is the default, so only an explicit true can have been ignored.
             keep_alive=keep_alive or None,

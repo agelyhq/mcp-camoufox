@@ -86,6 +86,10 @@ profiles are deleted after 2 days). The agent never sees your credentials.
 See [docs/profiles.md](docs/profiles.md). Opt-in, it can also sign in from your Bitwarden
 vault without ever seeing the password: [docs/credentials.md](docs/credentials.md).
 
+**🧩 Optional captcha solving.** Off by default. Give it a captcha-solver API key and
+reCAPTCHA, hCaptcha and Turnstile are solved automatically in the background; one profile
+can opt out. See [docs/configuration.md](docs/configuration.md).
+
 **🚦 Conversations cannot collide.** `profile` is required on every call except
 `list_sessions`, it has no default, and the profile is held under a cross-process lock.
 2 conversations naming 2 profiles get 2 browsers, both persistent, in 1 server process.

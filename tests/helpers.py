@@ -68,6 +68,9 @@ _OPTIONAL_ENV_VARS = (
     "CAMOUFOX_BITWARDEN_EXPIRY_HOURS",
     "CAMOUFOX_BITWARDEN_ALLOWLIST",
     "CAMOUFOX_BITWARDEN_KEYRING",
+    # Captcha solving is opt-in: a real key in the host env must never leak into the
+    # offline suite, where it would reach a real AMO fetch and a real CapMonster account.
+    "CAMOUFOX_CAPMONSTER_KEY",
 )
 
 

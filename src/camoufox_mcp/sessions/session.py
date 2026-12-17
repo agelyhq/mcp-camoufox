@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from camoufox_mcp.sessions.addons import cleanup_addons, prepare_addons
+from camoufox_mcp.sessions.capmonster_addon import append_capmonster
 from camoufox_mcp.sessions.launch import build_launch_kwargs
 from camoufox_mcp.sessions.page import Page
 from camoufox_mcp.sessions.page_book import PageBook
@@ -65,6 +66,10 @@ class Session:
         addon_dirs, addons_tmpdir = await prepare_addons(
             config.addon_urls, cache_dir=config.ensure_addons_dir()
         )
+        # The keyed CapMonster copy rides in addon_dirs too, under the same temp root so
+        # the existing cleanup removes it (and the client key with it) at close. It appends
+        # nothing unless a key is configured and the session opted in.
+        addons_tmpdir = await append_capmonster(config, opts, addon_dirs, addons_tmpdir)
 
         # Everything the browser needs is now on disk, so every failure below has to
         # take the extracted addons and the driver with it.

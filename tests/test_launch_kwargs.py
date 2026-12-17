@@ -233,6 +233,23 @@ def test_our_own_addon_survives_block_trackers(
     assert "exclude_addons" in kwargs
 
 
+def test_the_capmonster_dir_rides_in_addons_not_in_exclude_addons(
+    data_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The captcha addon is an ``addons`` entry, never a ``DefaultAddons`` exclusion.
+
+    The per-profile disable gates whether its dir is appended upstream (Session.create),
+    so the launch translator must never couple it to ``exclude_addons``, which lists only
+    Camoufox's own bundled set. Even with ``block_trackers=false`` the dir stays in.
+    """
+    kwargs = _kwargs(
+        data_dir, monkeypatch, block_trackers=False, addon_dirs=["/tmp/capmonster-copy"]
+    )
+
+    assert "/tmp/capmonster-copy" in kwargs["addons"]
+    assert "/tmp/capmonster-copy" not in kwargs.get("exclude_addons", [])
+
+
 def test_browser_build_is_pinned_by_default(
     data_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

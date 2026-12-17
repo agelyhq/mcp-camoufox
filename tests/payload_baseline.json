@@ -1,12 +1,12 @@
 {
-  "measured_at": "2026-12-06",
+  "measured_at": "2026-12-17",
   "tools": 27,
-  "payload_chars": 23821,
+  "payload_chars": 24078,
   "tool_description_chars": 3878,
-  "param_description_chars": 4897,
+  "param_description_chars": 5057,
   "output_schema_chars": 2860,
   "meta_chars": 621,
-  "structural_chars": 11565,
+  "structural_chars": 11662,
   "server_instruction_chars": 3431,
   "margin": 0.05,
   "what_this_measures": [
@@ -74,7 +74,13 @@
     "A second 2026-12-06 re-measure, for the move to browser 159, lowered payload_chars",
     "from 23,831 by 10, all of it in parameter descriptions and nothing else moved:",
     "navigate's block_trackers now says the protections are off 'for this session' where",
-    "it said 'for this profile, for good', which is what that browser made true."
+    "it said 'for this profile, for good', which is what that browser made true.",
+    "The 2026-12-17 re-measure raised payload_chars from 23,821 by 257, the tool count",
+    "still 27, tool descriptions, output schemas and meta unchanged: 97 structural and 160",
+    "in parameter descriptions, for navigate's captcha_solver session-creation parameter,",
+    "which opts a profile out of CapMonster captcha solving. server_instruction_chars is",
+    "unchanged because the CAPTCHAS instruction block is appended only when",
+    "CAMOUFOX_CAPMONSTER_KEY is set, which the offline suite never sets."
   ],
   "when_the_test_fails": [
     "test_tool_payload.py fails when the live payload exceeds payload_chars * (1 +",

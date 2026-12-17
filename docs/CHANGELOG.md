@@ -4,7 +4,42 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.9.0] - 2026-12-17
+
+**Optional CapMonster captcha solving, off by default.** Setting `CAMOUFOX_CAPMONSTER_KEY`
+to a CapMonster Cloud client key loads the CapMonster browser extension, which auto-solves
+reCAPTCHA, hCaptcha and Turnstile in the background. Unset or blank, the feature is entirely
+off: no addon is fetched, no instruction block is advertised to agents, nothing changes. The
+addon is enabled by default for every session once the key is set; `navigate` gains a
+`captcha_solver` session-creation option (default `true`, first launch only, reported in the
+"options ignored" note on an already-active profile) to opt one profile out.
+
+The extension is downloaded from addons.mozilla.org (the `capmonster-cloud` slug) and cached
+at runtime under `<data_dir>/addons/capmonster/`, never bundled in the wheel. Its version is
+checked against AMO at most once per 24h (a `.capmonster_check` stamp, like the browser
+updater's), and a new version is re-downloaded, re-patched and swapped in. The whole fetch is
+silent, in-process on a worker thread (no child process, no stdout/stderr swap) and fail-open:
+any failure logs a warning and the browser launches without the addon. The Firefox build of
+the extension strips Turnstile from its captcha list at read time, so the unpacked bundle is
+patched (the `.filter((e=>"Turnstile"!==e))` call removed from `content.js` and
+`background.js`) on every refresh; if an upstream minifier change moves that snippet the patch
+warns and continues, and every other captcha type still solves.
+
+The client key never reaches the shared cache, a log or telemetry: the cache is kept keyless
+(the vendor demo key shipped in the bundle is blanked on install), the key is written only
+into a per-launch copy of the extension under the session's temp dir and removed with it at
+close, and `_server.jsonl` records a `"captcha": true` flag rather than the key. To restore or
+remove this capability: the env var is read in `config.py:from_env`, the option flows through
+`session_defaults.py` / `sessions/init_options.py` / `tools/navigate.py`, the download/patch/
+inject pipeline is `config_capmonster.py` plus `sessions/capmonster_{settings,cache,refresh,
+addon}.py`, wired at `sessions/session.py:Session.create` and in `bootstrap.py` (lifespan task,
+opt-in instructions, start flag).
+
+**Auto-update trade-off, recorded on purpose.** The 24h refresh pulls whatever version AMO
+publishes as current and installs it without a human re-audit of the new bundle's code. This
+is deliberate (the alternative is pinning a version that silently stops solving as sites
+evolve), but it means a future CapMonster release could ship behaviour this project has not
+reviewed. Pin or disable by not setting the key if that matters for an engagement.
 
 ## [0.8.0] - 2026-12-08
 
@@ -1403,7 +1438,7 @@ backed by Camoufox, with per-profile session isolation.
 
 - The S3 profile sync stack. Profiles are local-disk only.
 
-[Unreleased]: https://github.com/agelyhq/mcp-camoufox/compare/v0.8.0...HEAD
+[0.9.0]: https://github.com/agelyhq/mcp-camoufox/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/agelyhq/mcp-camoufox/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/agelyhq/mcp-camoufox/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/agelyhq/mcp-camoufox/compare/v0.5.1...v0.6.0
