@@ -159,31 +159,32 @@ differentiators, credits), never grows a reference section, and names no other p
   the advert per request. Every exit is a signal uvicorn re-raises, so NOTHING after
   `run_http_async` runs, `finally` included: cleanup is `lifecycle.cleanup_on_termination`.
   Only an advert's proven owner (proof at `bind()`) removes it. See `docs/daemon.md`.
-- **Credentials** (`credentials/`, `docs/credentials.md`): unset `CAMOUFOX_BITWARDEN_ACCOUNTS`
-  means 0 tools, no CREDENTIALS block, no `bw`, no `keyring`. NO secret cache: a `Secret`
-  lives 1 call, `bw` re-runs each time (after a `bw sync` <= 60 s old), TOTP made last;
-  redaction by construction. Every key bound to the gated field and URL (`guarded_typing.py`).
-  No per-profile accounts. `bw` env: appdata dir, `BW_*` dropped; never prompt or write: users
-  unlock via the `mcp-camoufox bitwarden` CLI (`credentials/cli.py`). Tests: `fake_bw.py`.
+- **Credentials** (`credentials/`, `docs/credentials.md`): unset `CAMOUFOX_BITWARDEN_ACCOUNTS` means 0
+  tools, no CREDENTIALS block, no `bw`, no `keyring`. NO secret cache: a `Secret` lives 1 call, `bw`
+  re-runs each time (after a `bw sync` <= 60 s old), TOTP made last; redaction by construction. Every
+  key bound to the gated field and URL (`guarded_typing.py`). No per-profile accounts. `bw` env: appdata
+  dir, `BW_*` dropped; never prompt or write (unlock via `mcp-camoufox bitwarden`). Tests: `fake_bw.py`.
+- **CapMonster captcha** (`config_capmonster.py`, `sessions/capmonster_*.py`): off unless
+  `CAMOUFOX_CAPMONSTER_KEY` set; `navigate(captcha_solver=false)` opts out by gating `addon_dirs`, not
+  `exclude_addons`. Key RENDERED nowhere (cache keyless, only the per-launch copy holds it; start logs
+  `"captcha": true`). AMO fetch in-process/silent, fail-open, 24h-throttled; Turnstile re-patched each refresh.
 
 ## Build / lint / test
 
 `make install`, `make lint` (must exit 0), `make format`, `make test` (real Camoufox plus a
 local Flask, offline), `make run`. `make build` proves the runtime deps install without the
-dev extra; every target but `install` names its environment or extra: a bare `uv sync
---no-dev` on the shared `.venv` uninstalls pytest and ruff, then `uv run` runs a PATH binary
-against foreign site-packages instead of failing. The only CI is `release.yml`: a version
-tag builds, refuses a tag disagreeing with the built version, runs the WHOLE suite, then
-publishes through OIDC behind a manual approval. Lint is not in it, it runs here. The runner
-covers **3.12 and 3.13**, both `requires-python` accepts, because a 3.13 stdlib behaviour
-once satisfied an assertion our code owed; `make test-oldest` runs 3.12 locally. `make
-test-latest` (also in `release.yml`) runs `tests/test_stdio_startup.py` on the UNLOCKED
-resolution `uv tool install` gives users: `uv.lock` binds only `uv sync`, fastmcp is
-unbounded above, and the 0.4.0 stdio crash reproduced only on fastmcp 4 / mcp 2 while the
-locked 3.4.4 / 1.26 stack passed with the bug present; a relock below fastmcp 4 does not
-retire it. **No test may wait a duration before asserting**: wait for the appearance,
-deadline as guardrail, via `tests/waits.py:poll_until`. Shared test code lives only in
-`tests/`; `tools/list` is budgeted in `tests/payload_baseline.json`.
+dev extra; every target but `install` names its environment or extra (a bare `uv sync --no-dev`
+would uninstall pytest and ruff from the shared `.venv`). The only CI is `release.yml`: a version
+tag builds, refuses a tag disagreeing with the built version, runs the WHOLE suite, then publishes
+through OIDC behind a manual approval. Lint is not in it, it runs here. The runner covers **3.12
+and 3.13**, both `requires-python` accepts,
+because a 3.13 stdlib behaviour once satisfied an assertion our code owed; `make test-oldest`
+runs 3.12 locally. `make test-latest` (also in `release.yml`) runs
+`tests/test_stdio_startup.py` on the UNLOCKED resolution `uv tool install` gives users
+(`uv.lock` binds only `uv sync`, fastmcp unbounded above): the 0.4.0 stdio crash reproduced
+only on fastmcp 4 / mcp 2 while the locked stack passed with the bug present. **No test may
+wait a duration before asserting**: wait for the appearance, deadline as guardrail, via
+`tests/waits.py:poll_until`. Shared test code lives only in `tests/`; `tools/list` budgeted in `tests/payload_baseline.json`.
 
 ## Out of scope
 

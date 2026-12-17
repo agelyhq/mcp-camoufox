@@ -58,9 +58,12 @@ Linux fonts and a Mesa WebGL renderer is worse than not spoofing anything.
 
 Being honest here saves you hours of debugging the wrong thing.
 
-**It does not solve CAPTCHAs.** No CAPTCHA solving is attempted, ever. If a site
-presents a challenge that requires human input, you get to solve it by hand in the
-visible window. That is usually fine: with a persistent profile you do it once.
+**It does not solve CAPTCHAs on its own.** Off by default, no CAPTCHA solving is
+attempted: if a site presents a challenge that requires human input, you solve it by
+hand in the visible window, which with a persistent profile you do once. Optionally,
+setting `CAMOUFOX_CAPMONSTER_KEY` (a paid CapMonster Cloud key) loads the CapMonster
+extension, which auto-solves reCAPTCHA, hCaptcha and Turnstile in the background;
+`navigate(captcha_solver=false)` opts a profile out. It is best-effort and needs the key.
 
 **It does not fix your IP.** Bot detection weighs IP reputation heavily, and a
 datacenter IP is a strong signal regardless of how good the fingerprint is. Camoufox is

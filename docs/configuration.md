@@ -37,6 +37,7 @@ out).
 | `CAMOUFOX_BITWARDEN_EXPIRY_HOURS` | `12` per account | Per-account session lifetime overrides, `name=hours,...`. |
 | `CAMOUFOX_BITWARDEN_ALLOWLIST` | `Agents` | Name of the collections and folders whose items are reachable. |
 | `CAMOUFOX_BITWARDEN_KEYRING` | the OS keyring | A keyring backend class to hold the session keys instead of the OS one. For testing and unusual setups. |
+| `CAMOUFOX_CAPMONSTER_KEY` | unset (off) | A CapMonster Cloud client key. Setting it auto-solves reCAPTCHA, hCaptcha and Turnstile in the background through the CapMonster extension; unset or blank, no captcha solving happens and no addon is fetched. The extension is downloaded from addons.mozilla.org and cached at runtime (never bundled in the wheel), its version checked at most once per 24h. The key is written only into a per-launch copy of the extension, never the shared cache, a log or telemetry. Pass `navigate(captcha_solver=false)` to opt one profile out. |
 
 ## 🪟 Window modes
 
@@ -102,6 +103,11 @@ browser option. Any `navigate` that passes it stores it, on an open profile too,
 overrides `CAMOUFOX_PROFILE_RETENTION_DAYS` for that profile from then on. `-1` keeps the
 profile forever, which is what a profile signed into by hand wants.
 
+`captcha_solver` controls the CapMonster captcha-solving extension per profile. It defaults
+to `true` and only ever subtracts: with `CAMOUFOX_CAPMONSTER_KEY` unset it does nothing (no
+key, no addon), and with the key set, `captcha_solver=false` launches that profile without
+the extension. Like every other browser option it is frozen at first launch.
+
 ## 📁 Where files go
 
 With `CAMOUFOX_DATA_DIR` unset, the base directory is the platform user data directory:
@@ -129,6 +135,7 @@ logs/<profile>.jsonl      telemetry, one line per tool call
 logs/_server.jsonl        server lifecycle records
 logs/server-<stamp>.log   the Python log, 1 new file per start, never rotated
 addons/                   downloaded extension archives, shared by every profile
+addons/capmonster/        the cached CapMonster extension (keyless) and its VERSION marker
 daemon/                   socket, lock and log, only when the daemon is on
 ```
 
