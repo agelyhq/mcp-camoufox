@@ -1,7 +1,11 @@
-.PHONY: install build lint format test test-oldest test-latest run clean
+.PHONY: install hooks build lint format test test-oldest test-latest run clean
 
 install:
 	uv sync --extra dev
+
+# Point git at the versioned hooks: gitleaks refuses a commit that holds a secret.
+hooks:
+	git config core.hooksPath .githooks
 
 # The runtime dependency set on its own, proving the package installs without anything
 # from the dev extra. It gets its OWN environment: `uv sync --no-dev` against the shared
@@ -17,6 +21,7 @@ build:
 lint:
 	uv run --extra dev ruff check .
 	uv run --extra dev ruff format --check .
+	uv run --extra dev python scripts/check_no_stream_swaps.py
 
 format:
 	uv run --extra dev ruff format .

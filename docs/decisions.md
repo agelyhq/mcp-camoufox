@@ -162,7 +162,7 @@ but neither 0.4.0 nor 0.4.1 reached PyPI (both release runs failed the metadata 
 
 The full suite measured on fastmcp 4.0.3 / mcp 2.2.0 fails 6 tests, none environmental:
 
-- `tests/test_daemon.py`, `tests/test_daemon_advert.py`, `tests/test_daemon_recovery.py`
+- `tests/test_daemon.py`, `tests/test_daemon_recovery.py`
   and `tests/test_daemon_socket_path.py` fail at collection: mcp 2.2.0 depends on `httpx2`
   (module `httpx2`), so `httpx` is no longer installed transitively, and
   `daemon/spawn.py`, `daemon/endpoint_loopback.py`, `daemon/recovery.py` and
@@ -380,8 +380,7 @@ dialog also gives, so nothing is built on it. The line numbers are bound to the 
 driver and are refreshed on the next deliberate bump.
 
 So a late announcement stays a deferral, and the suite is written for it: no test asserts
-that a navigation wins the window. `tests/test_observation_interleavings.py` holds each
-order of events as a fixture, and the browser tests repeat the action until its navigation
+that a navigation wins the window. The browser tests repeat the action until its navigation
 is announced in time, holding every attempt, the lost ones included, to a result that
 never describes 1 page while naming another. They fail on a run of lost attempts no
 waiting product was measured near (`tests/waits.py`), so a product that stopped waiting

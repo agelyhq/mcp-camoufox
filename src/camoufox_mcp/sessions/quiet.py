@@ -32,7 +32,7 @@ class _StdioSilencer:
     the captured buffer, depending on the mcp version) when this swap happens and never
     reads ``sys.stdout`` again. The auto-update path has no such invariant, which is why
     its fetches run in a child process instead (``updater/child.py``), and why
-    ``tests/test_no_stream_swaps.py`` exempts this file alone.
+    ``scripts/check_no_stream_swaps.py`` exempts this file alone.
 
     The swap is also concurrency-sensitive: session creation is locked per profile, so
     two launches can overlap, and plain nesting corrupts the restore (the inner block

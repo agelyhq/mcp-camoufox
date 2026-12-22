@@ -17,8 +17,7 @@ Origin) it is the page's, and a read is then more exposed
 than the bundle, not less: ``value.js`` decides there whether a typed password is
 elided. A read is never compiled in the page's world on purpose: only a caller's own
 function is (``evaluate_with_uids(..., in_page_world=True)``).
-``tests/test_dom_layering.py`` scans this directory with the same patterns it scans
-the bundle with.
+The ``dom/js/`` rules on iterators and array methods hold in this directory too.
 """
 
 from __future__ import annotations

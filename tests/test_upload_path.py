@@ -7,8 +7,7 @@ from what the server parsed out of the multipart body, so the success line is pr
 against the wire and not against itself.
 
 What happens once the path is resolved, a missing file, a folder, a read that fails or
-never returns, is in :mod:`tests.test_upload_read`; the rules only Windows exercises
-are in :mod:`tests.test_upload_win32`.
+never returns, is in :mod:`tests.test_upload_read`.
 """
 
 from __future__ import annotations

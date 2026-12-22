@@ -1,0 +1,17 @@
+# gitleaks configuration: the default rules, plus 2 justified exceptions.
+# Run: gitleaks git --config .gitleaks.toml --redact . && gitleaks dir --config .gitleaks.toml --redact .
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Made-up passwords of the fake vault the credential tests search results and logs for."
+condition = "AND"
+paths = ['''^tests/''']
+regexTarget = "line"
+regexes = ['''\b(LOGIN|LEAKY|NO_TOTP|HOSTILE)_PASSWORD = "''']
+
+[[allowlists]]
+description = "An old error message listing environment variable names, no value."
+regexTarget = "line"
+regexes = ['''CAMOUFOX_S3_SECRET_KEY, CAMOUFOX_S3_BUCKET to use profiles''']

@@ -1,7 +1,6 @@
 """Profile retention end to end: a real server, real Camoufox, the tools an agent calls.
 
-Every wait is on an appearance through :func:`tests.waits.poll_until`; days of disuse
-are covered on injected clocks in ``tests/test_retention_sweep.py``.
+Every wait is on an appearance through :func:`tests.waits.poll_until`.
 """
 
 from __future__ import annotations

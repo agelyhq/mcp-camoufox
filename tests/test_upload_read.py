@@ -68,7 +68,7 @@ async def test_unreadable_file_is_on_contract(
     ValueError:`` line is the proof: the wrapper renders the exception's own type name,
     so a ``PermissionError`` escaping would read ``Error: PermissionError: [Errno 13]``
     here. On POSIX the line stops at the errno; the "open in another program" reading of
-    ``EACCES`` is a Windows-path fact, proved in :mod:`tests.test_upload_win32`."""
+    ``EACCES`` is a Windows-path fact."""
     uid = await input_uid(client, flask_server)
     file = tmp_path / "locked.txt"
     file.write_bytes(TEXT)

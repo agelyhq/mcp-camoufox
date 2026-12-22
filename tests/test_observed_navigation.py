@@ -10,13 +10,11 @@ reported coverage of this that it did not have.
 
 Which document an observation describes depends on when the browser announces the
 navigation, a race the product bounds and does not promise to win:
-``test_observation_interleavings.py`` holds the measurements, and each order of events
-as a fixture. So every attempt here is held to what is true at any speed, a result that
+``docs/decisions.md`` holds the measurements. So every attempt here is held to what is true at any speed, a result that
 never describes 1 page while naming another, and the action is repeated until the
 browser announces its navigation in time, which is the outcome these tests are about.
 The repeats are capped (``tests/waits.py:LOST_ATTEMPTS_ALLOWED``): a product that
 never waits loses nearly every attempt, and must not pass on the 1 it happens to win.
-The scripted tests pin where the product waits; these pin that it does, in a browser.
 """
 
 from __future__ import annotations

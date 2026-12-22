@@ -1,8 +1,8 @@
 """The uid layer: one snapshot vocabulary, one element store, one clock.
 
 Everything a tool may reach is re-exported here, and this is the only name a tool
-imports: the seam ``tests/test_dom_layering.py`` pins is worth nothing if half the
-surface is reached through submodule paths that the facade never mentions.
+imports: the seam is worth nothing if half the surface is reached through submodule
+paths that the facade never mentions.
 
 The converse holds too: a name nothing outside ``dom/`` imports is not part of the
 layer's surface and does not belong here, however public it is inside it. Re-exporting
