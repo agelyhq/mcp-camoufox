@@ -21,6 +21,7 @@ contributions are welcome too, with the caveats below.
 git clone git@github.com:agelyhq/mcp-camoufox.git
 cd mcp-camoufox
 make install     # uv sync --extra dev
+make hooks       # gitleaks pre-commit hook, needs gitleaks on the PATH
 ```
 
 The first test run downloads the Camoufox browser binary, which takes a while. After
@@ -28,10 +29,11 @@ that everything runs offline.
 
 ## ✅ Checks
 
-Run both before opening a pull request. They must exit clean.
+Run both before opening a pull request. They must exit clean, and nothing on GitHub runs
+them for you.
 
 ```bash
-make lint    # ruff check + ruff format --check
+make lint    # ruff check + ruff format --check + the stdout/stderr swap check
 make test    # CAMOUFOX_HEADLESS=true uv run --extra dev pytest
 ```
 
@@ -65,7 +67,7 @@ These are enforced in review, so knowing them up front saves a round trip.
   `config.py`. Never the other way round. `dom/` must not import from `sessions/`.
 - **`config.py` is the only module that reads `os.environ`.**
 - **Tests are full scenarios** driven through the MCP surface, not unit tests of
-  individual functions.
+  individual functions. One exception: `tests/test_credentials_uri_match.py`.
 - `from __future__ import annotations` at the top of every module.
 
 The full set of invariants lives in [CLAUDE.md](../CLAUDE.md), and the reasoning

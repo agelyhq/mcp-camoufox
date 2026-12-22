@@ -67,8 +67,8 @@ differentiators, credits), never grows a reference section, and names no other p
   `%VAR%`/`$VAR`/`~`, refuses a relative path naming the cwd, touching no disk;
   `dom/upload_read.py` renders every `stat`/read failure with strerror, errno and the path,
   reading on a daemon thread under `READ_TIMEOUT`. Windows rules key on the path's flavour
-  (public keyword of `resolve_upload_path`), never `os.name`, so `tests/test_upload_win32.py`
-  runs on Linux. `dom/upload.py` orders steps, owns the size cap, sniffs MIME before `mimetypes`.
+  (public keyword of `resolve_upload_path`), never `os.name`; no test covers them. `dom/upload.py`
+  orders steps, owns the size cap, sniffs MIME before `mimetypes`.
 - Closed sets of accepted words go through `_errors.validate_choice` before any side effect.
 - `observe` is appended by the `@tool` wrapper, never by a tool body, and capped at 4000 chars
   in both modes; `'screenshot'` is not a mode: it would break the sole-image-tool invariant.
@@ -117,7 +117,7 @@ differentiators, credits), never grows a reference section, and names no other p
   project (on 152 a page hooking `window.eval` reads that source verbatim); every built-in
   captured in `B` at boot, no `for...of`, no `Array.prototype` method (resolved at call time: a
   replacement counts every element and picks what a read returns): `out[out.length] = x`. Keep
-  `00_boot.js` honest. Guarded by `test_dom_layering.py`, `test_observability_boundary.py`.
+  `00_boot.js` honest. Guarded by `test_observability_boundary.py`.
 - A uid names 1 element in 1 tab and 1 document: it survives a re-render there, and any
   other tab or document refuses it. Numbers carry no document order. A closed tab raises
   `TargetClosedError`, never the stale-uid string.
@@ -135,7 +135,7 @@ differentiators, credits), never grows a reference section, and names no other p
   whichever thread enters it, and fastmcp 4 suspends between our lifespan's `yield` and the
   stdio transport's claim on fd 1: a worker-thread swap in that window handed mcp a
   `StringIO`, and every fresh install died before `initialize`. Guarded by
-  `tests/test_no_stream_swaps.py`; sole exemption `sessions/quiet.py` around a launch, safe
+  `scripts/check_no_stream_swaps.py` (`make lint`); sole exemption `sessions/quiet.py`, safe
   because only a tool call, over a transport already owning fd 1, creates a session.
 - The idle reaper never closes a profile with a call in flight or `keep_alive`; suspend-aware.
   Retention deletes a dir only under its launch AND file locks; doubt keeps it; `-1`: never.
@@ -175,11 +175,11 @@ differentiators, credits), never grows a reference section, and names no other p
 local Flask, offline), `make run`. `make build` proves the runtime deps install without the
 dev extra; every target but `install` names its environment or extra (a bare `uv sync --no-dev`
 would uninstall pytest and ruff from the shared `.venv`). The only CI is `release.yml`: a version
-tag builds, refuses a tag disagreeing with the built version, runs the WHOLE suite, then publishes
-through OIDC behind a manual approval. Lint is not in it, it runs here. The runner covers **3.12
-and 3.13**, both `requires-python` accepts,
-because a 3.13 stdlib behaviour once satisfied an assertion our code owed; `make test-oldest`
-runs 3.12 locally. `make test-latest` (also in `release.yml`) runs
+tag builds, refuses a tag disagreeing with the built version, then publishes through OIDC behind a
+manual approval. **It tests nothing**: run `make lint test test-oldest test-latest` here before
+tagging. `test-oldest` runs 3.12, because a 3.13 stdlib behaviour once satisfied an assertion our
+code owed. `make hooks` installs the gitleaks pre-commit hook. Never add a unit test, except in
+`tests/test_credentials_uri_match.py` (where a password may be typed). `make test-latest` runs
 `tests/test_stdio_startup.py` on the UNLOCKED resolution `uv tool install` gives users
 (`uv.lock` binds only `uv sync`, fastmcp unbounded above): the 0.4.0 stdio crash reproduced
 only on fastmcp 4 / mcp 2 while the locked stack passed with the bug present. **No test may
