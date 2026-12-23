@@ -19,9 +19,11 @@ src/camoufox_mcp/
   telemetry.py         per-profile JSONL logger (+ telemetry_intent.py for evaluate)
   profile_name.py      the filename-safe rule, imported by both consumers of a name
   deadlines.py         bounded(): the one way to await a Playwright call under a clock
-  sessions/            SessionManager, Session, launch kwargs, init_options (the frozen
+  sessions/            SessionManager, Session, launch kwargs, browser_start (the one
+                       place a browser is started), init_options (the frozen
                        SessionInitOptions), addons (fetching and unpacking extra
-                       add-ons), page_book (PageBook, the tab list), Page, monitors,
+                       add-ons), addons_root (the temporary folder they are unpacked
+                       in, deleted with its browser or by the next server), page_book (PageBook, the tab list), Page, monitors,
                        the log both monitors are built from, teardown, stdio silencing,
                        launch_locks (per-profile, dropped once unused), activity
                        (per-profile last use and in-flight calls), idle_closes (the
@@ -34,7 +36,13 @@ src/camoufox_mcp/
                        removal), retention_policy (the pure due rule),
                        profile_retention (the guarded review and deletion),
                        close_outcome (what a close did to the data on disk) and
-                       profile_sweeper (the hourly task)
+                       profile_sweeper (the hourly task); the opt-in captcha solver:
+                       capmonster_refresh (the 24h check), capmonster_cache (fetch, keep,
+                       refuse), capmonster_patches (the edits, all or none),
+                       capmonster_settings (the keyed copy), capmonster_check over
+                       capmonster_probe (a real browser proving a page can neither
+                       learn the key nor have it sent elsewhere), capmonster_verdicts (what each check found) and
+                       capmonster_addon (the launch seam)
   dom/                 element identity: page_protocol (the page shapes dom/ accepts),
                        registry (the handle), identity, capture, markup (the
                        selector-scoped html/text read), reads (one per element

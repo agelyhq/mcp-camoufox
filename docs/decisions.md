@@ -457,6 +457,47 @@ wrote that way keeps them until it is launched on 159 with the flag, which clear
 of them (measured: 159 sets the same values as defaults first, and Firefox drops a user
 value equal to the default), and is per-session from then on.
 
+## A CapMonster version gets the key only once proven safe
+
+As shipped (1.4.6), the extension does not keep its settings, the client key included, from the
+pages it runs in, and it lets them change those settings. 0.9.0 loaded it that way. The fix had 4
+parts to choose.
+
+**Where the key lives.** Removing the leaks found would leave the key in scripts that run
+beside every page, one careless line away from the next leak. Only the background script talks
+to CapMonster, so it alone reads the key, from a file no page can fetch; the others read a
+placeholder, which is all they need to start solving. It also downloads captcha images from
+addresses a page chose, so no script reads one from the extension's own files any more, where the
+key is.
+
+**Where the key goes.** To CapMonster's own addresses alone. Removing the listeners that take
+orders from pages is not enough: a profile may hold an address written under 0.9.0, so the
+background script believes the stored one only when it is CapMonster's enterprise address.
+
+**What an update may do.** The extension still follows addons.mozilla.org, because a pinned
+version stops solving as sites change. But an update is unread code, so 2 conditions stand
+before it gets the key: every edit in `sessions/capmonster_patches.py` applies exactly, and
+a page in a throwaway browser with no network, given a made-up key, learns neither that key nor
+the settings around it, though it orders the solver to send its solves there and shows it a
+captcha (`sessions/capmonster_check.py`). Failing either refuses the version for
+good, and the last safe one stays. A check that cannot conclude is not trusted, and is retried
+after an hour. A bundle is stored under the revision of the edits that prepared it, so
+changing an edit or the check means bumping `PATCH_REVISION`: every cached bundle is then
+prepared again.
+
+**What the user sees.** With no safe version the browser starts without the solver and says why
+in the result of `navigate` and in `list_sessions`. Refusing to start would take the whole
+browser away for a feature most pages never need; starting silently would leave an agent
+waiting for a solve that cannot come.
+
+The check runs at the first launch after an update, not in the background refresh: starting a
+browser swaps the process streams, which is only safe once a tool call proves the transport
+holds its own (`sessions/quiet.py`).
+
+What it does not prove: it is 1 ordinary page, trying the attacks known today, for the key in
+clear. A version obeying an order under a new name, leaking only inside a captcha provider's
+own frame, encoding the key first, or sending it to CapMonster in the wrong place, would pass.
+
 ## Credentials: what the Bitwarden integration will not do
 
 [Credential filling](credentials.md) is opt-in and narrow on purpose. Each of these has

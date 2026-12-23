@@ -64,6 +64,8 @@ hand in the visible window, which with a persistent profile you do once. Optiona
 setting `CAMOUFOX_CAPMONSTER_KEY` (a paid CapMonster Cloud key) loads the CapMonster
 extension, which auto-solves reCAPTCHA, hCaptcha and Turnstile in the background;
 `navigate(captcha_solver=false)` opts a profile out. It is best-effort and needs the key.
+A browser whose result says `captcha solver off: <reason>` runs without it: no version of the
+extension at hand was safe to give the key to.
 
 **It does not fix your IP.** Bot detection weighs IP reputation heavily, and a
 datacenter IP is a strong signal regardless of how good the fingerprint is. Camoufox is

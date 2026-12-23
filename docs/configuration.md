@@ -37,7 +37,7 @@ out).
 | `CAMOUFOX_BITWARDEN_EXPIRY_HOURS` | `12` per account | Per-account session lifetime overrides, `name=hours,...`. |
 | `CAMOUFOX_BITWARDEN_ALLOWLIST` | `Agents` | Name of the collections and folders whose items are reachable. |
 | `CAMOUFOX_BITWARDEN_KEYRING` | the OS keyring | A keyring backend class to hold the session keys instead of the OS one. For testing and unusual setups. |
-| `CAMOUFOX_CAPMONSTER_KEY` | unset (off) | A CapMonster Cloud client key. Setting it auto-solves reCAPTCHA, hCaptcha and Turnstile in the background through the CapMonster extension; unset or blank, no captcha solving happens and no addon is fetched. The extension is downloaded from addons.mozilla.org and cached at runtime (never bundled in the wheel), its version checked at most once per 24h. The key is written only into a per-launch copy of the extension, never the shared cache, a log or telemetry. Pass `navigate(captcha_solver=false)` to opt one profile out. |
+| `CAMOUFOX_CAPMONSTER_KEY` | unset (off) | A CapMonster Cloud client key. Setting it auto-solves reCAPTCHA, hCaptcha and Turnstile in the background through the CapMonster extension; unset or blank, no captcha solving happens and no addon is fetched. The extension is downloaded from addons.mozilla.org and cached at runtime (never bundled in the wheel), its version checked at most once per 24h. The key is written only into a per-launch copy of the extension, where its background script alone reads it, never the shared cache, a log or telemetry; a version of the extension gets it only after a check that pages cannot learn it ([decisions.md](decisions.md#a-capmonster-version-gets-the-key-only-once-proven-safe)). Pass `navigate(captcha_solver=false)` to opt one profile out. |
 
 ## 🪟 Window modes
 
@@ -136,7 +136,8 @@ logs/<profile>.jsonl      telemetry, one line per tool call
 logs/_server.jsonl        server lifecycle records
 logs/server-<stamp>.log   the Python log, 1 new file per start, never rotated
 addons/                   downloaded extension archives, shared by every profile
-addons/capmonster/        the cached CapMonster extension (keyless) and its VERSION marker
+addons/capmonster/patched-<revision>/  the CapMonster extension, patched and keyless: 1 folder
+                          per version, <version>.json (what its check found) and VERSION
 daemon/                   socket, lock and log, only when the daemon is on
 ```
 
