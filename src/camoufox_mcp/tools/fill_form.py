@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from camoufox_mcp.dom import fill_field
+from camoufox_mcp.dom import UNSURE_TYPING, fill_field
 from camoufox_mcp.tools._base import get_page, get_session, tool
 from camoufox_mcp.tools._errors import collapse_message, is_unexpected
 from camoufox_mcp.tools._target_notes import note_target, note_when, target_analytics
@@ -25,9 +25,11 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
         pairs = _validated(fields)
         session = await get_session(deps, profile)
         page = get_page(session)
+        doubts = ""
         for index, (uid, value) in enumerate(pairs):
-            await _fill_one(page, index, uid, value)
-        return f"Filled {len(pairs)} field(s)"
+            if (await _fill_one(page, index, uid, value)).endswith(UNSURE_TYPING):
+                doubts += f"\nfield {index} (uid '{uid}'){UNSURE_TYPING}"
+        return f"Filled {len(pairs)} field(s){doubts}"
 
 
 def _validated(fields: list[dict[str, str]]) -> list[tuple[str, str]]:
@@ -47,7 +49,7 @@ def _validated(fields: list[dict[str, str]]) -> list[tuple[str, str]]:
     return pairs
 
 
-async def _fill_one(page: ActionablePage, index: int, uid: str, value: str) -> None:
+async def _fill_one(page: ActionablePage, index: int, uid: str, value: str) -> str:
     """Fill one field, naming which one when it fails, without erasing what failed.
 
     A bare "unknown or stale uid" out of a 6-field call says nothing about which of
@@ -72,7 +74,7 @@ async def _fill_one(page: ActionablePage, index: int, uid: str, value: str) -> N
     """
     note_target(uid=uid)
     try:
-        await fill_field(page, uid, value, on_resolved=note_when(uid))
+        return await fill_field(page, uid, value, on_resolved=note_when(uid))
     except ValueError as exc:
         if is_unexpected(exc):
             raise

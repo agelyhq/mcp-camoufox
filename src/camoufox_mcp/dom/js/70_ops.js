@@ -150,6 +150,7 @@ const store = {
     prepareFill: guard((a) => prepareFill(store, a)),
     vaultFilled: guard((a) => vaultFilledIds(store, a)),
     focusHeld: guard((a) => focusHeld(store, a)),
+    holdsTyped: guard((a) => holdsTyped(store, a)),
     selectOptions: guard((a) => selectOptions(store, a)),
     selectOption: guard((a) => selectOption(store, a)),
     setFiles: guard((a) => setFiles(store, a)),

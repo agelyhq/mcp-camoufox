@@ -18,7 +18,7 @@ from camoufox_mcp.dom.capture import (
     capture_snapshot,
     find_elements,
 )
-from camoufox_mcp.dom.errors import FocusLostError, PageMovedError, stale_uid
+from camoufox_mcp.dom.errors import FocusLostError, KeyRepeatedError, PageMovedError, stale_uid
 from camoufox_mcp.dom.guarded_typing import PAGE_MOVED
 from camoufox_mcp.dom.identity import (
     Hit,
@@ -31,6 +31,7 @@ from camoufox_mcp.dom.identity import (
 from camoufox_mcp.dom.keys import tap_key
 from camoufox_mcp.dom.markup import MARKUP_MODES, read_markup
 from camoufox_mcp.dom.page_protocol import ActionablePage, EvaluatablePage, RegistryPage
+from camoufox_mcp.dom.plain_typing import UNSURE_TYPING
 from camoufox_mcp.dom.pointer import click_point, unconfirmed_click_note
 from camoufox_mcp.dom.reads import NAMED_PROPS, READABLE_PROPS, read_property, vault_filled
 from camoufox_mcp.dom.registry import ElementRegistry
@@ -46,11 +47,13 @@ __all__ = [
     "NAMED_PROPS",
     "PAGE_MOVED",
     "READABLE_PROPS",
+    "UNSURE_TYPING",
     "ActionablePage",
     "ElementRegistry",
     "EvaluatablePage",
     "FocusLostError",
     "Hit",
+    "KeyRepeatedError",
     "PageMovedError",
     "PollExpiredError",
     "RegistryPage",

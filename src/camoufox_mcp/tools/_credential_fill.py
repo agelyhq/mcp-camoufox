@@ -24,6 +24,7 @@ from camoufox_mcp.credentials.uri_match import item_matches
 from camoufox_mcp.dom import (
     PAGE_MOVED,
     FocusLostError,
+    KeyRepeatedError,
     PageMovedError,
     fill_field,
     stale_uid,
@@ -117,8 +118,8 @@ async def type_secret(
         )
     except _NotTypeableError as refused:
         return refused.reason
-    except (FocusLostError, PageMovedError) as moved:
-        return str(moved)
+    except (FocusLostError, KeyRepeatedError, PageMovedError) as refused_typing:
+        return str(refused_typing)
     except Exception as exc:
         raise _without_text(exc, uid) from None
     if not await _same_document(page, uid) or not item_matches(page.url, uris):

@@ -34,6 +34,7 @@ function prepareFill(store, a) {
   // secret in the field, and that must not render either.
   if (a.vault === true) markVaultFilled(el);
 
+  const before = a.clear ? 0 : contentOf(el).length;
   let had = false;
   let needsEnd = false;
   if (tag === 'input' || tag === 'textarea') {
@@ -59,7 +60,25 @@ function prepareFill(store, a) {
       selection.addRange(range);
     }
   }
-  return { ok: true, tag: tag, had: had, needsEnd: needsEnd, typed: true };
+  return { ok: true, tag: tag, had: had, needsEnd: needsEnd, before: before, typed: true };
+}
+
+// What a typed field holds, as it holds it.
+function contentOf(el) {
+  const tag = el.tagName;
+  return String((tag === 'INPUT' || tag === 'TEXTAREA' ? el.value : el.textContent) || '');
+}
+
+// Read only after a key that stayed down long enough for the browser to repeat it: whether
+// the field holds what was typed after the `before` characters it held, and still has
+// focus. The text goes in and a yes or no comes out, so no value is rendered.
+function holdsTyped(store, a) {
+  const el = pick(store, a.id);
+  if (!el) return { err: 'unknown' };
+  const now = contentOf(el);
+  let exact = now.length === a.before + a.text.length;
+  for (let i = 0; exact && i < a.text.length; i++) exact = now[a.before + i] === a.text[i];
+  return { ok: true, exact: exact, held: document.activeElement === el };
 }
 
 // Read before every key of a vault fill, in one synchronous turn: whether the field that
@@ -67,11 +86,14 @@ function prepareFill(store, a) {
 // prepareFill checked it (a focus handler queueing `decoy.focus()`, an OTP widget
 // advancing to the next box), and every key goes wherever focus is when it lands, so one
 // check before the first key binds nothing. An <iframe> taking focus is the iframe
-// element here, never the field.
+// element here, never the field. The LENGTH of what the field holds is added after a key the
+// browser may have repeated, and only then.
 function focusHeld(store, a) {
   const el = pick(store, a.id);
   if (!el) return { err: 'unknown' };
-  return { ok: true, held: document.activeElement === el && vaultFilled(el), href: location.href };
+  const held = document.activeElement === el && vaultFilled(el);
+  const length = a.measure === true ? contentOf(el).length : null;
+  return { ok: true, held: held, href: location.href, length: length };
 }
 
 function selectOptions(store, a) {

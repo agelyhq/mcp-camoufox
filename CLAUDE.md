@@ -73,7 +73,7 @@ differentiators, credits), never grows a reference section, and names no other p
 - `observe` is appended by the `@tool` wrapper, never by a tool body, and capped at 4000 chars
   in both modes; `'screenshot'` is not a mode: it would break the sole-image-tool invariant.
 - `scroll` uses `window.scrollBy`, not `mouse.wheel` (inert on headless Firefox). A key goes
-  through `dom/keys.py`, never `keyboard.press`/`type`: 159 repeats one whose release waits.
+  through `dom/keys.py`, never `keyboard.press`/`type`: 159 repeats one whose release waits; a slow one is checked and retyped.
 - Two mandated error strings, rendered verbatim by the wrapper: `unknown or stale uid
   '<uid>'; take a new snapshot`, and `ProfileInUseError: profile '<p>' is locked by another
   process`. Profile names are validated before they reach a path: `profile_name.py`.

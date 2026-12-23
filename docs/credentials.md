@@ -266,7 +266,7 @@ period. It answers:
 | Result | Meaning |
 |---|---|
 | `ok` | The value was typed. |
-| `refused: <reason>` | Nothing was typed. The reason is one of: `unknown credential` (a malformed reference, an unlisted account, a missing item and an item outside the allowlist all read the same); `page does not match the credential's URIs` (this also covers an item with no URI and the https rule); `credential has no <field>`; `page is not http(s)`; `element <tag> is not a text field` (a select, checkbox, radio, colour, range or button); `element <tag> is disabled`; `a password goes only into an <input type=password>`; `a one-time code goes only into an <input> of type text, number, tel or password`; `page changed before typing` (the URL no longer matches once the vault answered); `account <name> unavailable` (`bw` or the keyring failed, or `bw sync` failed, the same accounts a listing reports as `unavailable`). Two exceptions, where part of the value may have been typed into the field already, and nothing anywhere else: `focus left the field while typing` (focus moved before a key; the keys up to that one went into the field) and `page changed while typing` (the URL stopped matching, the document went, or the element left it, before a key). |
+| `refused: <reason>` | Nothing was typed. The reason is one of: `unknown credential` (a malformed reference, an unlisted account, a missing item and an item outside the allowlist all read the same); `page does not match the credential's URIs` (this also covers an item with no URI and the https rule); `credential has no <field>`; `page is not http(s)`; `element <tag> is not a text field` (a select, checkbox, radio, colour, range or button); `element <tag> is disabled`; `a password goes only into an <input type=password>`; `a one-time code goes only into an <input> of type text, number, tel or password`; `page changed before typing` (the URL no longer matches once the vault answered); `account <name> unavailable` (`bw` or the keyring failed, or `bw sync` failed, the same accounts a listing reports as `unavailable`). Three exceptions, where the field may hold something already: `focus left the field while typing` (focus moved before a key; the keys up to that one went into the field) and `page changed while typing` (the URL stopped matching, the document went, or the element left it, before a key), and `a key may have been typed twice; the field may hold a wrong value` (a stalled machine, on 3 attempts: do not submit, fill it again). |
 | `locked: <account>` | That account needs `mcp-camoufox bitwarden unlock <account>`. |
 
 ## 🛡️ Security model
@@ -288,15 +288,16 @@ period. It answers:
   replacement stays, as the line behind it.
 - **Keys bound to the field.** Every key is preceded by a check that the field holds focus
   and the URL matches the item, so no key is sent once focus or the page moved. A key is
-  also 1 keydown and never more: browser 159 repeats a key that stays down 500 ms, as an
+  also meant to be 1 keydown: browser 159 repeats a key that stays down 500 ms, as an
   operating system does, and a repeat goes wherever focus is by then, with no check before
   it. So each key's release is sent together with its press (`dom/keys.py`): measured with
   a one-time-code widget that takes 700 ms over a key, the first digit was typed again into
-  the next box until it was. The 2 halves are still 2 driver calls, so a stall of more than
-  500 ms between them would still let the browser repeat the key. Observed once, on a
-  machine with its swap nearly full (13 of 15 GB) and a load average above 60: 1 character
-  of a vault fill came out 5 times in the same field. Where the stall happened was not
-  measured.
+  the next box until it was. The driver still writes the 2 halves one after the other, so a
+  machine that suspends it more than 500 ms between them lets the browser repeat the key.
+  After a press that took that long, the check also reads how many characters the field
+  holds, never which: more than were typed, and the field is cleared and typed again, 3
+  attempts in all, then `refused`. The repeat itself comes before that check, so on a page
+  that moves focus from its key handler it can still land in the next field.
 - **Marks, never values.** A field `fill_credential` typed into is marked in the page's
   element store (the mark, not the value), so `snapshot`, `find`, `observe` and
   `get_element(prop='value')` render it as `<redacted N chars>` whatever its type: a TOTP
