@@ -38,8 +38,10 @@ dependencies = [
     # pinned build is validated on 1.60 alone, so the bound stays ours. The camoufox floor
     # is the launcher that build was validated with: 0.5.9 reads the bundled addon from
     # the build's own folder and hands `firefox_user_prefs` to its `camoufox.cfg`, which
-    # 0.5.4 did not. CAMOUFOX_BROWSER_VERSION pins the browser build.
-    "camoufox[geoip]>=0.5.9,<0.6",
+    # 0.5.4 did not. The ceiling is there because 0.5.11 is no longer that launcher: it
+    # wraps the renamed `camoucat`, unbounded, with its own browser cache (docs/decisions.md).
+    # CAMOUFOX_BROWSER_VERSION pins the browser build.
+    "camoufox[geoip]>=0.5.9,<0.5.10",
     "playwright>=1.60,<1.61",
     "platformdirs>=4.0",
     "filelock>=3.13",

@@ -83,7 +83,7 @@ async def test_click_that_navigates_reports_the_new_page(client: Client, flask_s
 
     The line is owed to a navigation the browser announces inside the confirmation
     window, a race a loaded machine loses (issue #37, measured in
-    ``test_observation_interleavings.py``). So the click is repeated until it is
+    ``docs/decisions.md``). So the click is repeated until it is
     announced in time, and a click that lost the race must report nothing rather than
     anything else: its move then surfaces on the next call, as asserted below in
     test_errors_stay_one_line_and_the_move_is_reported_next.

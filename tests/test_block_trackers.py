@@ -1,7 +1,6 @@
 """``block_trackers=false``, measured on the browser rather than on the launch kwargs.
 
-What we hand Camoufox is asserted in :mod:`tests.test_launch_kwargs`, and a kwarg says
-nothing about what Firefox did with it. This module drives the public surface and reads
+A launch kwarg says nothing about what Firefox did with it. This module drives the public surface and reads
 four independent witnesses back out of the browser itself:
 
 * a request uBlock Origin blocks by default (``/fbevents.js``, served by the suite's own

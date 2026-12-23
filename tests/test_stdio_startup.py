@@ -10,15 +10,14 @@ refresh, so a crashed start re-armed the race on every restart.
 
 Offline by construction: ``HTTP_PROXY``/``HTTPS_PROXY`` name a loopback port nothing
 listens on, so the refresh fails fast and fail-open, and the pinned build is already on
-disk (asserted first, the way :mod:`tests.test_autoupdate_pin` does) so no cold install
+disk (asserted first) so no cold install
 is attempted. Every wait is a condition with a deadline as guardrail; nothing sleeps.
 
 Which stack this runs on decides what it can prove. Measured against the pre-fix
 updater: RED on fastmcp 4.0.3 / mcp 2.2.0 ("the server closed stdout before answering
 request 1"), GREEN on the locked fastmcp 3.4.4 / mcp 1.26.0, where no suspension point
 lets the refresh start before the transport has claimed the streams. ``make test`` runs
-the lock, so it passes here with the bug present; ``make test-latest`` (also in
-``release.yml``) runs this module on the unlocked resolution ``uv tool install`` gives
+the lock, so it passes here with the bug present; ``make test-latest`` runs this module on the unlocked resolution ``uv tool install`` gives
 users, which is the run that fails when the streams are swapped again. A relock that
 lands on fastmcp 4 makes ``make test`` discriminating too; a relock that stays below
 does not, and the second run must stay.

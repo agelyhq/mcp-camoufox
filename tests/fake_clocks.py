@@ -1,4 +1,4 @@
-"""A pair of fake clocks for the pure lease and watchdog rules."""
+"""A pair of fake clocks for the retention and idle rules."""
 
 from __future__ import annotations
 

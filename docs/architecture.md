@@ -363,14 +363,28 @@ stamp.
 Cancelling the refresh at shutdown terminates the child under a deadline, so a black-holed
 download never holds the exit; that wait keeps draining stderr, because asyncio resolves
 `Process.wait()` only once every pipe has reported EOF, and a `StreamReader` paused on an
-unread backlog never sees one (`tests/test_fetch_child_teardown.py` drives the real child
+unread backlog never sees one (`tests/test_fetch_child.py` drives the real child
 into that backlog). The only remaining stream swap is `sessions/quiet.py`,
 around a browser launch, which is safe because the transport holds its own handle on fd 1
-before any session can exist; `tests/test_no_stream_swaps.py` guards both facts.
+before any session can exist; `scripts/check_no_stream_swaps.py`, run by `make lint`,
+guards both facts.
 
 ## 🧪 Testing
 
-Full scenarios through the MCP surface, not unit tests of internals. The suite runs an
+Full scenarios through the MCP surface, not unit tests of internals. 3 files are exceptions:
+
+- `tests/test_credentials_uri_match.py` tests alone the function that decides where a password
+  may be typed.
+- `tests/test_retention_sessions.py` guards the deletion of profiles from disk, which cannot be
+  undone and takes the logins with it: an open profile is never deleted, and doubt keeps it.
+- `tests/test_idle_reaper_logic.py` guards the automatic close of idle browsers: never during a
+  call, never because the machine was suspended, and a launch racing a close succeeds.
+
+The last 2 drive a real browser through `SessionManager` on fake clocks (`tests/fake_clocks.py`),
+because days of disuse and a suspend are out of reach of a real-time test.
+
+Nothing on GitHub runs the suite: run `make lint test test-oldest test-latest` before
+tagging a release. The suite runs an
 in-memory `fastmcp.Client` against the real tool set, a real Camoufox browser, and a
 local Flask server serving `tests/templates/*.html`. Nothing browser-side is mocked
 and no internet access is needed.
@@ -379,8 +393,8 @@ and form-wrapped file inputs behind buttons calling `input.click()`), and
 `tests/upload_helpers.py` holds the echo assertions `test_upload.py`,
 `test_upload_path.py` (every path shape with a POSIX equivalent, through the tool) and
 `test_upload_read.py` (the disk refusals after a passing `stat`, `READ_TIMEOUT` included)
-share; only the Windows-only path rules have focused tests, in `test_upload_win32.py`,
-driven on a `PureWindowsPath` through `resolve_upload_path`'s public `flavour` keyword.
+share. The Windows-only path rules have no test: check them on Windows after a change to
+`dom/upload_path.py`.
 
 The suite's browsers hold no bundled extension unless a test asks for one
 (`tests/helpers.py:isolate_camoufox_env`, which sets `CAMOUFOX_BUNDLED_ADDONS=false` where
