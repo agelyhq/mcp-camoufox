@@ -11,7 +11,6 @@ from tests.helpers import (
 )
 
 if TYPE_CHECKING:
-    import pytest
     from fastmcp import Client
 
 # Text the /snapshot page carries in its definition list and nowhere in its title, so
@@ -98,29 +97,20 @@ async def test_navigate_observe_invalid(client: Client, flask_server: str) -> No
     assert "invalid observe" in result
 
 
-async def test_navigate_observe_failure_is_nonfatal(
-    client: Client, flask_server: str, monkeypatch: pytest.MonkeyPatch
+async def test_an_observation_that_fails_never_fails_the_action(
+    client: Client, flask_server: str
 ) -> None:
-    """A failing observation must not fail the tool: the action already succeeded.
+    """The click landed, then the page never gave its thread back to be captured.
 
-    The navigation completes, then the snapshot capture is forced to raise. The
-    result must still report the successful navigation plus a best-effort
-    "[observation failed: ...]" note rather than surfacing as an error, so the model
-    is never tempted to re-run the (already successful) navigation.
+    The result must still report the click plus a best-effort "[observation failed: ...]"
+    note rather than surfacing as an error, so the model is never tempted to click again.
     """
-    from camoufox_mcp.tools import _observe
-
-    async def _boom(_page: object) -> str:
-        raise RuntimeError("snapshot exploded")
-
-    monkeypatch.setattr(_observe, "capture_snapshot", _boom)
-
+    await client.call_tool("navigate", {"url": f"{flask_server}/stuck", "profile": PROFILE})
     result = tool_text(
         await client.call_tool(
-            "navigate",
-            {"url": f"{flask_server}/click", "profile": PROFILE, "observe": "snapshot"},
+            "click", {"profile": PROFILE, "selector": "#stall", "observe": "snapshot"}
         )
     )
-    assert "Navigated to" in result
-    assert "[observation failed:" in result
-    assert "snapshot exploded" in result
+    assert result.startswith("Clicked <button>"), result
+    assert "[observation failed: " in result, result
+    assert OBSERVATION_SNAPSHOT_MARK not in result, result

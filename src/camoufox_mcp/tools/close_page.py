@@ -13,11 +13,13 @@ if TYPE_CHECKING:
 def register(mcp: FastMCP, deps: ToolDeps) -> None:
     @tool(mcp, deps)
     async def close_page(profile: str, page_idx: int) -> str:
-        """Close a tab. Closing the active one promotes another still-open tab.
+        """Close a tab. Closing the active one promotes another, a blank one if it was the last.
 
         Args:
             page_idx: Stable tab index, from ``list_pages``.
         """
         session = await get_session(deps, profile)
-        await session.close_page(page_idx)
+        blank = await session.close_page(page_idx)
+        if blank is not None:
+            return f"Closed tab [{page_idx}], the last one; a blank tab [{blank}] replaces it"
         return f"Closed tab [{page_idx}] ({session.page_count} remaining)"

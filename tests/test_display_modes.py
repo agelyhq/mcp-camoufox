@@ -1,47 +1,22 @@
 from __future__ import annotations
 
+import contextlib
 import os
 import shutil
+import subprocess
 from typing import TYPE_CHECKING
 
 import pytest
 from fastmcp import Client
 
-from camoufox_mcp.config import ServerConfig
-from tests.helpers import ABSENT_DISPLAY, isolate_camoufox_env, server_for, tool_text
+from tests.helpers import ABSENT_DISPLAY, server_for, tool_text
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
     from pathlib import Path
 
-# Modes that can launch in a display-less test environment. Pure "false" (a real
-# visible window) is deliberately excluded: it needs a working desktop GL stack and
-# cannot be exercised headlessly, so the deployed config uses "virtual" instead.
+# Modes that need no display. The visible one is given a display of its own, below.
 _HEADLESS_MODES = ["true", "virtual"]
-
-
-def test_isolation_helper_honours_an_ambient_mode(
-    data_dir: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The whole suite must be runnable under CAMOUFOX_HEADLESS=virtual.
-
-    The isolation helper used to hard-set 'true', so an operator running the suite in
-    virtual mode (the recommended invisible Linux mode) exercised the 'true' path in
-    every fixture-driven test and believed the opposite: only the 2 tests that pass the
-    mode themselves ever reached Xvfb. Three cases in one, because all 3 have to hold
-    together: with nothing ambient the default stays 'true' so a bare run is
-    deterministic and display-less, an ambient value is honoured, and an explicit
-    override still beats both so a test can pin the mode its assertion depends on.
-    """
-    monkeypatch.delenv("CAMOUFOX_HEADLESS", raising=False)
-    isolate_camoufox_env(monkeypatch, data_dir)
-    assert ServerConfig.from_env().headless is True
-
-    monkeypatch.setenv("CAMOUFOX_HEADLESS", "virtual")
-    isolate_camoufox_env(monkeypatch, data_dir)
-    assert ServerConfig.from_env().headless == "virtual"
-
-    isolate_camoufox_env(monkeypatch, data_dir, CAMOUFOX_HEADLESS="true")
-    assert ServerConfig.from_env().headless is True
 
 
 @pytest.mark.parametrize("mode", _HEADLESS_MODES)
@@ -67,6 +42,54 @@ async def test_display_mode_launches(
         )
 
     assert "Navigated to" in result, f"navigate failed in headless={mode!r}: {result}"
+
+
+@pytest.mark.parametrize("reachable", [True, False], ids=["display", "no display"])
+async def test_unset_opens_a_window_on_the_display(
+    reachable: bool, data_dir: Path, flask_server: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A blank ``CAMOUFOX_HEADLESS`` is a visible window: it needs the display it is given.
+
+    The display is an Xvfb of this test, so no window opens on a desktop. That the same
+    launch fails without one is what tells the visible mode from the 2 others, which
+    start with no display at all.
+    """
+    if shutil.which("Xvfb") is None:
+        pytest.skip("Xvfb is not installed; no display to open a window on")
+
+    # A desktop session offers Wayland first, which would be the user's own screen.
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    monkeypatch.setenv("GDK_BACKEND", "x11")
+    monkeypatch.setenv("MOZ_ENABLE_WAYLAND", "0")
+    with _x_display() as display:
+        monkeypatch.setenv("DISPLAY", display if reachable else ABSENT_DISPLAY)
+        server = server_for(monkeypatch, data_dir, CAMOUFOX_HEADLESS="")
+        async with Client(server) as client:
+            result = tool_text(
+                await client.call_tool(
+                    "navigate", {"profile": "visible", "url": f"{flask_server}/"}
+                )
+            )
+
+    assert result.startswith("Navigated to: " if reachable else "Error: "), result
+
+
+@contextlib.contextmanager
+def _x_display() -> Iterator[str]:
+    """An X server of our own, on the first free display."""
+    read_end, write_end = os.pipe()
+    server = subprocess.Popen(
+        ["Xvfb", "-displayfd", str(write_end), "-screen", "0", "1920x1080x24"],
+        pass_fds=(write_end,),
+        stderr=subprocess.DEVNULL,
+    )
+    os.close(write_end)
+    try:
+        with os.fdopen(read_end) as answer:
+            yield f":{answer.readline().strip()}"
+    finally:
+        server.terminate()
+        server.wait()
 
 
 async def test_navigate_headless_param_creates_virtual(

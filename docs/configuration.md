@@ -16,15 +16,15 @@ out).
 | Variable | Default | What it does |
 |---|---|---|
 | `CAMOUFOX_HEADLESS` | a visible window | `true` (headless), `virtual` (Xvfb, Linux only), `false` (visible). See below. |
-| `CAMOUFOX_PROXY` | none | `http://user:pass@host:port`. Parsed into a Playwright proxy and turns on GeoIP, so timezone, locale and geolocation follow the exit IP. Credentials are percent-decoded, which is the only way to express a password containing `@` or `:`: write those `%40` and `%3A`, and a literal `%` as `%25`. An IPv6 host keeps its brackets, `http://[::1]:3128`. A non-numeric port is refused at startup. |
+| `CAMOUFOX_PROXY` | none | `http://user:pass@host:port`. Parsed into a Playwright proxy and turns on GeoIP, so timezone, locale and geolocation follow the exit IP. Credentials are percent-decoded, which is the only way to express a password containing `@` or `:`: write those `%40` and `%3A`, and a literal `%` as `%25`. An IPv6 address is refused at startup, since the browser cannot use one: give a host name that resolves to it. A non-numeric port is also refused at startup. |
 | `CAMOUFOX_DATA_DIR` | OS user data directory | Where profiles and logs live. |
-| `CAMOUFOX_VIEWPORT` | Camoufox default | Window size, for example `1280x720`. Both dimensions must be greater than 0. |
+| `CAMOUFOX_VIEWPORT` | Camoufox default | Window size, for example `1280x720`. Both dimensions must be greater than 0. A window larger than the screen of the identity drawn (from 1366x768) is trimmed to it. |
 | `CAMOUFOX_FINGERPRINT_OS` | random | `windows`, `linux` or `macos`. |
 | `CAMOUFOX_LOCALE` | Camoufox default | Browser locale, for example `en-US`. |
 | `CAMOUFOX_ADDON_URLS` | built-in defaults | Comma-separated list of addon URLs, replacing this project's defaults. Camoufox loads uBlock Origin into every browser it launches on its own, and no value here removes it: that is `CAMOUFOX_BUNDLED_ADDONS`. |
 | `CAMOUFOX_BUNDLED_ADDONS` | `true` | Set `false` to launch without the addons Camoufox bundles itself (uBlock Origin), which is the only server-wide way to remove them. Leave it on unless you need a browser holding nothing you did not put there. For one profile that just needs tracker requests to go through, pass `block_trackers=false` to `navigate` instead: it excludes the same addons for that session only and goes further, turning Firefox's own tracking protection off too. The two are unioned, so either one alone excludes uBlock Origin and neither cancels the other. uBlock Origin holds a tab's requests while it loads its filter lists, for the first seconds after each launch ([tools.md](tools.md) has the measurements); without it nothing is held. |
 | `CAMOUFOX_AUTO_UPDATE` | `true` | Set `false` to skip the startup browser and GeoIP update check. |
-| `CAMOUFOX_HUMANIZE` | off | Maximum cursor travel time in seconds, for example `1.5`. Read the warning below before enabling. |
+| `CAMOUFOX_HUMANIZE` | off | Maximum cursor travel time in seconds, for example `1.5`. No effect on the pinned 159 build; read the warning below before enabling. |
 | `CAMOUFOX_BROWSER_VERSION` | the tested build | Pins the browser build, for example `159.0-beta.43`. Set it to `latest`, or to an empty value, to follow the newest build upstream published for your platform: the server resolves it, installs it by name and launches it by name, so it is never the older build the `camoufox` library itself pairs with (158.0.1-beta.41 for 0.5.9). That is how an install can change Firefox major version without any change on your side. When the pinned build is missing but an older one is installed, the server starts on the older one and downloads the pin in the background, logging both names. A `152.0.4-beta.28` pin launches without uBlock Origin under `camoufox` 0.5.9 (that build has no `addons/UBO` folder; the start logs a warning), and on it `block_trackers=false` stays in the profile for good. A pin only moves forward for a profile: Firefox upgrades a profile's data the first time a newer build opens it, and an older build then refuses to start on it ("This profile was last used with a newer version of this application", measured from 159.0-beta.43 back to 152.0.4-beta.28). |
 | `CAMOUFOX_BINARY` | Camoufox's own cache | Explicit path to a Camoufox executable. It wins over `CAMOUFOX_BROWSER_VERSION`, so a path that does not exist is refused at startup by name instead of being worked around by a download the launch would ignore. |
 | `CAMOUFOX_SESSION_IDLE_TTL` | `1800` | Seconds a profile may go unused before its browser is closed, to free its memory (about 1 GiB each). The next call relaunches it from the same on-disk profile and its result says the tabs were reset. A profile with a call in flight, or opened with `keep_alive=true`, is never closed, and time the machine spent suspended does not count. `0` turns it off; anything but a whole number of seconds is refused at startup. |
@@ -61,7 +61,8 @@ modes no longer interfere and a test pins it.
 ## 🖱️ The humanised cursor
 
 `CAMOUFOX_HUMANIZE` enables Camoufox's human-like mouse movement, which is real
-anti-detection value. It is off by default because it can wedge the browser with no
+anti-detection value on a build that has it: the pinned 159.0-beta.43 ignores the setting
+([decisions.md](decisions.md)). It is off by default because it can wedge the browser with no
 timeout and no way back.
 
 The mechanism: synthesised mouse events are serialised on a dispatch chain shared by the

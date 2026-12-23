@@ -35,6 +35,7 @@ OPS = frozenset(
         "prepareFill",
         "vaultFilled",
         "focusHeld",
+        "holdsTyped",
         "selectOptions",
         "selectOption",
         "setFiles",

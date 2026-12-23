@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING
 
-from camoufox_mcp.profile_name import is_valid_profile
 from tests.helpers import tool_text
 
 if TYPE_CHECKING:
@@ -26,6 +25,7 @@ HOSTILE = {
     "newline": 'qa-portal">\n',
     "nul": "qa\x00portal",
     "overlong": "x" * 300,
+    "overlong_by_1": "z" * 65,
     "leading_dot": ".hidden-pwned",
     "server_bucket": "_server",
     "space": "qa pwned",
@@ -119,6 +119,13 @@ async def test_legit_profile_name_still_launches_and_logs(
     assert (data_dir / "profiles" / profile).is_dir()
     assert (data_dir / "logs" / f"{profile}.jsonl").exists()
 
-    assert all(is_valid_profile(p) for p in LEGIT)
-    assert not any(is_valid_profile(p) for p in HOSTILE.values())
-    assert not is_valid_profile("z" * 65), "the length cap must reject 65 characters"
+    # Every other legitimate shape, without paying a browser each: half a viewport is
+    # refused by the launch, which only an accepted name reaches.
+    for name in LEGIT:
+        refused = tool_text(
+            await client.call_tool(
+                "navigate", {"url": "about:blank", "profile": name, "viewport_width": 800}
+            )
+        )
+        assert refused.startswith("Error: ValueError: viewport_width and"), f"{name}: {refused}"
+        assert (data_dir / "profiles" / name).is_dir(), name

@@ -129,9 +129,19 @@ class Session:
             await page.goto(url)
         return index
 
-    async def close_page(self, index: int) -> None:
+    async def close_page(self, index: int) -> int | None:
+        """Close a tab; the index of the blank one opened in its place, if it was the last.
+
+        The browser drops its window with its last tab and can then open no other
+        (``Browser.newPage`` fails on a null window), which left the session unusable
+        until it was closed. So the replacement comes first.
+        """
+        replacement = None
+        if self._pages.count == 1 and index in self._pages:
+            replacement = await self.new_page()
         page = self._pages.remove(index)
         await page.close()
+        return replacement
 
     def select_page(self, index: int) -> None:
         self._pages.select(index)

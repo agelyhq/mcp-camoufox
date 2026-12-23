@@ -17,11 +17,12 @@ So both halves of a press are sent at once. The browser clears the key it holds 
 moment it receives the release, before the press has reached the page, and still
 delivers the 2 in order: the page sees 1 keydown, then 1 keyup.
 
-What this cannot close: the 2 halves are still 2 driver calls, each preceded by the
-driver's own bookkeeping, and nothing reaches the browser as 1 message. A stall of more
-than 500 ms between them, anywhere along the way, still lets the browser repeat the key.
-Observed once, on a machine with its swap nearly full and a load average above 60: 1
-character of a vault fill came out 5 times in the same field.
+What this cannot close: the driver, a process of its own, still writes the 2 halves to
+the browser one after the other. A machine that suspends it more than 500 ms between the
+2 writes lets the browser repeat the key, and no driver call sends both as 1 message. So
+each press is timed: one answered in full sooner than the browser's delay cannot have
+been repeated, and one that took longer is reported to the caller, which looks at the
+field (``plain_typing``, ``guarded_typing``).
 
 Typing a text is the driver's own loop, restated because it has to press each key this
 way: a character of the US layout is a key press, any other one is inserted as text.
@@ -30,14 +31,20 @@ way: a character of the US layout is a key press, any other one is inserted as t
 from __future__ import annotations
 
 import asyncio
+import time
 from typing import Any
 
 # The characters the driver types as key presses: printable ASCII, plus the 2 line
 # breaks it reads as Enter. Everything else has no key and is inserted as text.
 _FIRST_KEY_CHAR = " "
 _LAST_KEY_CHAR = "~"
-_ENTER_CHARS = "\n\r"
+ENTER_CHARS = "\n\r"
 _COMBINATION_SEPARATOR = "+"
+# How long the browser lets a key stay down before it repeats it is 500 ms, on every
+# identity (juggler ``PageHandler.js``, ``kOsInput``). Kept under it for clock rounding.
+_REPEAT_POSSIBLE_AFTER = 0.45
+# How many times a text is typed in all when the browser keeps repeating one of its keys.
+MAX_ATTEMPTS = 3
 
 
 async def tap_key(keyboard: Any, key: str) -> None:
@@ -59,22 +66,36 @@ async def tap_key(keyboard: Any, key: str) -> None:
             await keyboard.up(modifier)
 
 
-async def type_text(keyboard: Any, text: str) -> None:
-    """Type ``text`` 1 character at a time, each key released as it is pressed."""
+async def type_text(keyboard: Any, text: str) -> bool:
+    """Type ``text`` 1 character at a time, each key released as it is pressed.
+
+    Returns whether the browser may have repeated one of the keys: a doubt, not a fact,
+    since a page slow to handle a key takes as long.
+    """
+    doubt = False
     for char in text:
-        if _FIRST_KEY_CHAR <= char <= _LAST_KEY_CHAR or char in _ENTER_CHARS:
-            await _press_and_release(keyboard, char)
+        if _FIRST_KEY_CHAR <= char <= _LAST_KEY_CHAR or char in ENTER_CHARS:
+            doubt = await _press_and_release(keyboard, char) or doubt
         else:
             await keyboard.insert_text(char)
+    return doubt
 
 
-async def _press_and_release(keyboard: Any, key: str) -> None:
+def typed_length(text: str) -> int:
+    """The length a page reads for ``text``: UTF-16 units, not code points."""
+    return len(text.encode("utf-16-le", "surrogatepass")) // 2
+
+
+async def _press_and_release(keyboard: Any, key: str) -> bool:
+    """Press ``key`` once; whether it was down long enough for the browser to repeat it."""
+    started = time.monotonic()
     # Both are awaited to the end before either error is raised: a release left in
     # flight would answer after the caller had moved on.
     outcomes = await asyncio.gather(keyboard.down(key), keyboard.up(key), return_exceptions=True)
     for outcome in outcomes:
         if isinstance(outcome, BaseException):
             raise outcome
+    return time.monotonic() - started >= _REPEAT_POSSIBLE_AFTER
 
 
 def _keys_of(combination: str) -> list[str]:

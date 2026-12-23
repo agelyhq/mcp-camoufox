@@ -135,6 +135,10 @@ async def test_a_due_refresh_never_costs_the_first_reply(
         )
         assert seen, f"the refused refresh never reached the server log:\n{log}"
         assert "Traceback" not in log, log
+        # In 1 line, with the reason the child gave rather than its traceback.
+        [failure] = [line for line in log.splitlines() if REFRESH_LOG_LINE in line]
+        assert "geoip fetch exited with status 1: " in failure, failure
+        assert refused.removeprefix("http://127.0.0.1:") in failure, failure
 
         assert process.stdin is not None
         process.stdin.close()

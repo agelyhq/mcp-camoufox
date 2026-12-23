@@ -56,7 +56,7 @@ them for good.
 |---|---|---|
 | `list_pages` | `profile` | Lists open tabs with index, title, url and which one is active. |
 | `new_page` | `profile, url?` | Opens a tab, optionally navigating it. It becomes active. |
-| `close_page` | `profile, page_idx` | Closes a tab by index. |
+| `close_page` | `profile, page_idx` | Closes a tab by index. Closing the last one leaves a blank tab, because the browser can open no other once it has none. |
 | `select_page` | `profile, page_idx` | Makes a tab active. |
 
 ## 🔍 Inspection
@@ -189,7 +189,7 @@ registered and `tools/list` is unchanged. Setup and the security model are in
 | Tool | Key parameters | What it does |
 |---|---|---|
 | `list_credentials` | `profile` | Lists, on 1 line, the reachable vault items of every configured account matching the current page: `N credential(s) for <domain>: <ref> "<name>" user=<username> fields=password,totp; ...`, then `\| locked: <accounts>` and `\| unavailable: <accounts>` when any. Usernames in clear, never a secret. |
-| `fill_credential` | `profile, ref, field, uid \| selector` | Types the item's `username`, `password` or `totp` into a text field with real key events, 1 key at a time, each preceded by a check that the field still holds focus and the page still matches the item; a password only into `<input type=password>`, a TOTP code only into an `<input>` of type `text`, `number`, `tel` or `password`, generated last with at least 5 s left in its period; any other element refused. Answers `ok`, `refused: <reason>` (`account <name> unavailable` when `bw` or the keyring fails, `focus left the field while typing`, `page changed while typing`) or `locked: <account>`. The value never appears in an argument or a result, and the field reads back as `<redacted N chars>` afterwards. |
+| `fill_credential` | `profile, ref, field, uid \| selector` | Types the item's `username`, `password` or `totp` into a text field with real key events, 1 key at a time, each preceded by a check that the field still holds focus and the page still matches the item; a password only into `<input type=password>`, a TOTP code only into an `<input>` of type `text`, `number`, `tel` or `password`, generated last with at least 5 s left in its period; any other element refused. Answers `ok`, `refused: <reason>` (`account <name> unavailable` when `bw` or the keyring fails, `focus left the field while typing`, `page changed while typing`, `a key may have been typed twice; the field may hold a wrong value`) or `locked: <account>`. The value never appears in an argument or a result, and the field reads back as `<redacted N chars>` afterwards. |
 
 ## ⚠️ Errors
 

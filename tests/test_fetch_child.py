@@ -1,4 +1,6 @@
-"""The fetch child, spawned for real: a failure reported in one line, a cancellation reaped.
+"""The fetch child, spawned for real: a cancellation reaps it.
+
+What the server logs of a fetch that fails is in :mod:`tests.test_stdio_startup`.
 
 Cancelling a fetch reaps its child within a deadline, whatever the child prints.
 asyncio resolves ``Process.wait()`` only once the process has exited AND every pipe has
@@ -23,8 +25,6 @@ import os
 import signal
 from typing import TYPE_CHECKING
 
-import pytest
-
 from camoufox_mcp import updater
 from camoufox_mcp.config import ServerConfig
 from tests.helpers import isolate_camoufox_env
@@ -33,6 +33,8 @@ from tests.waits import poll_until
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
     from pathlib import Path
+
+    import pytest
 
 # Past the reader's pause point (2 x 64 KiB) plus a full kernel pipe (64 KiB on Linux),
 # so the child is still blocked in its write when the parent stops reading.
@@ -62,30 +64,6 @@ def config_for(data_dir: Path, monkeypatch: pytest.MonkeyPatch, **overrides: str
     """An isolated config, with ``overrides`` applied as full env var names."""
     isolate_camoufox_env(monkeypatch, data_dir, **overrides)
     return ServerConfig.from_env()
-
-
-async def test_the_real_fetch_child_fails_in_one_line(
-    data_dir: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The child the server spawns resolves, runs offline to a clean failure, and reports it.
-
-    This is the one place the ``python -m camoufox_mcp.updater.fetch`` entry is proved
-    runnable. A refused loopback
-    proxy makes the download fail fast, and the failure must arrive as the exception
-    that ended the child, not as a traceback: the parent appends it to the server log.
-    """
-    config = config_for(data_dir, monkeypatch, CAMOUFOX_AUTO_UPDATE="true")
-    for var in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"):
-        monkeypatch.setenv(var, "http://127.0.0.1:9")
-    monkeypatch.delenv("NO_PROXY", raising=False)
-
-    with pytest.raises(updater.FetchError) as raised:
-        await updater.fetch_in_child(config, "geoip")
-
-    message = str(raised.value)
-    assert message.startswith("geoip fetch exited with status 1: "), message
-    assert "Traceback" not in message
-    assert "127.0.0.1" in message, "the child's own error must reach the parent"
 
 
 async def test_a_cancelled_fetch_reaps_a_child_with_a_stderr_backlog(

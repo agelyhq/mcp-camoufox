@@ -6,6 +6,7 @@ from flask import Flask, render_template
 
 from tests.helpers import FLASK_PORT
 from tests.server_api import api_endpoints
+from tests.server_launch import launch_pages
 from tests.server_login import login_pages
 from tests.server_policy import policy_pages
 from tests.server_probes import probe_pages
@@ -13,6 +14,7 @@ from tests.server_tracker import tracker_pages
 
 app = Flask(__name__)
 app.register_blueprint(api_endpoints)
+app.register_blueprint(launch_pages)
 app.register_blueprint(login_pages)
 app.register_blueprint(policy_pages)
 app.register_blueprint(probe_pages)
@@ -143,6 +145,12 @@ def get_html_page():
 @app.route("/overlay")
 def overlay_page():
     return render_template("overlay.html")
+
+
+@app.route("/stuck")
+def stuck_page():
+    """A page that keeps its thread for good once its button is clicked."""
+    return render_template("stuck.html")
 
 
 @app.route("/waiting")

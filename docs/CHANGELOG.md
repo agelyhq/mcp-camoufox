@@ -4,6 +4,37 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- `close_page` on the last tab left a session nothing could use: the browser drops its window
+  with that tab and refuses to open another, so `new_page` and `navigate` failed until
+  `close_session`. A blank tab now replaces it, and the result names its index.
+- Ctrl-C at the `mcp-camoufox bitwarden unlock` prompt was swallowed and the prompt stayed. It
+  now ends the command in 1 line, the vault left locked.
+- **A character typed twice by a stalled machine is noticed and typed again.** Since 0.8.0, whose
+  browser repeats a key that stays down 500 ms, a machine that suspended the browser driver
+  between the press of a key and its release could leave a field with 1 character too many, and
+  the tool still answered `Filled` or `ok`. 0.8.0 listed this as a limit; it was then seen in a
+  full test run, on a password field. A press that takes that long is now followed by a look at
+  the field. `fill`, `fill_form` and `fill_credential` clear and type again, 3 attempts in all,
+  then say so: a note for the first 2, `refused: a key may have been typed twice; the field may
+  hold a wrong value` for the vault. `fill(clear_first=false)` and a value holding a line break,
+  which the page may have sent already, are not typed again: they only get the note.
+  `press_key` is not covered. No value was ever shown by this defect.
+- `CAMOUFOX_PROXY` with an IPv6 address, `http://[::1]:3128`, started a server on which no page
+  could load: the browser looks the bracketed address up as a name. It is now refused at
+  startup. A host name that resolves to the address works.
+- The daemon's Unix socket could stay writable by every local user (`0o666`) for the daemon's
+  life: it was tightened once, sometimes just before the HTTP server set its own mode. The mode
+  is now held for 10 s. Its directory was and is `0o700`, so no other user could reach it.
+
+### Known issue
+
+- `CAMOUFOX_HUMANIZE` has no effect on the pinned 159.0-beta.43 build
+  ([decisions.md](decisions.md#humanized-cursor-off-by-default)).
+
 ## [0.9.0] - 2026-12-17
 
 **Optional CapMonster captcha solving, off by default.** Setting `CAMOUFOX_CAPMONSTER_KEY`

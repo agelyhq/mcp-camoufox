@@ -21,14 +21,17 @@ class PageInfo:
 class PageBook:
     """Multi-tab bookkeeping for one session: stable integer indices + active tab.
 
-    ``None`` is the absence of an active tab, and it is a state the book reaches on
-    its own: closing the last tab leaves the session with nothing to act on.
+    ``None`` is the absence of an active tab: a book nothing was added to, or whose last
+    tab was removed.
     """
 
     def __init__(self) -> None:
         self._pages: dict[int, Page] = {}
         self._next_index: int = 0
         self._active_index: int | None = None
+
+    def __contains__(self, index: int) -> bool:
+        return index in self._pages
 
     @property
     def count(self) -> int:

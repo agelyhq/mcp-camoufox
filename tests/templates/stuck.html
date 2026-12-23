@@ -1,0 +1,6 @@
+{% extends "base.html" %}
+{% block title %}Stuck{% endblock %}
+{% block content %}
+<h1>Stuck</h1>
+<button id="stall" onclick="setTimeout(() => { for (;;); }, 0)">Stall</button>
+{% endblock %}

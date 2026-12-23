@@ -113,6 +113,12 @@ the triggers: upstream says as much, and tracks it as still open with no timelin
 also happened in production rather than only under test, where 1 `click_at` ran for
 2,004,856 ms, which is 33 minutes.
 
+**On the pinned build it does nothing.** Measured on 2026-12-23, counting the moves the page
+sees for 1 `click_at`: 1 on 159.0-beta.43 with the setting or without, a full path on
+158.0.1-beta.41 with it. The 159 build no longer ships the code that drew the path.
+`tests/test_launch_options.py` expects that failure strictly, so it turns red the day a pinned
+build honours the setting again.
+
 Set `CAMOUFOX_HUMANIZE` to a duration in seconds if you want it and can tolerate a hang
 with no timeout. When it is set, the value reaches Camoufox as a float on purpose:
 Camoufox up to 0.5.4 tested `isinstance(humanize, (int, float))`, and because Python's `bool`

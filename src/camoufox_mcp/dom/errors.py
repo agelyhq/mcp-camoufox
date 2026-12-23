@@ -31,6 +31,10 @@ class PageMovedError(ValueError):
     """A guarded fill found the document gone, or its URL refused, before a key."""
 
 
+class KeyRepeatedError(ValueError):
+    """Every attempt at a guarded fill left more characters than were typed."""
+
+
 class DeadContextError(RuntimeError):
     """Internal: the page execution context died. Never reaches a tool result.
 

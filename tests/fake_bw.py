@@ -3,7 +3,8 @@
 Its whole world is ``$BITWARDENCLI_APPDATA_DIR``: the vault it serves is
 ``fake_vault.json`` there, and every invocation appends one line to ``calls.jsonl``
 there (argv, appdata dir, whether the session was valid, its own pid, the calling
-process), so a test can prove which account directory each call carried. It never looks
+process, the names of the Bitwarden variables it received), so a test can prove which
+account directory each call carried. It never looks
 anywhere else, and refuses to run at all without that variable: a server that forgot to
 set it would otherwise be one PATH lookup away from a real, unlocked vault.
 
@@ -178,6 +179,8 @@ def _record(appdata: Path, argv: list[str], ok: bool) -> None:
         "parent_pid": spawner_pid(),
         "pid": os.getpid(),
         "time": time.time(),
+        # Names only: which Bitwarden variables the caller let through.
+        "env": sorted(k for k in os.environ if k.startswith(("BW_", "BITWARDENCLI_"))),
     }
     line = json.dumps(record)
     with (appdata / CALLS_FILE).open("a", encoding="utf-8") as fh:

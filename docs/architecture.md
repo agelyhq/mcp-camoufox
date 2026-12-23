@@ -192,7 +192,10 @@ handled the press, so a keydown the page took longer than that over, a slow hand
 busy machine, was typed again: measured with a handler busy for 700 ms, 8 presses of 8
 arrived twice. `dom/keys.py` sends both halves at once. The browser forgets the held key
 the moment it receives the release, and still delivers the 2 in order, so the page sees 1
-keydown and 1 keyup. `fill`, `press_key` and the guarded typing of a vault fill all go
+keydown and 1 keyup. What is left is a driver suspended between the 2 writes: a press that
+took 450 ms or more is reported to the caller, `dom/plain_typing.py` or
+`dom/guarded_typing.py`, which looks at the field and types the value again if it is wrong
+(`tests/test_key_stall.py`, on a driver made to stall by `tests/driver_stall.js`). `fill`, `press_key` and the guarded typing of a vault fill all go
 through it, and `tests/test_key_repeat.py` reads the source to keep the driver's 2 calls
 out.
 
@@ -371,7 +374,11 @@ guards both facts.
 
 ## 🧪 Testing
 
-Full scenarios through the MCP surface, not unit tests of internals. 3 files are exceptions:
+Full scenarios through the MCP surface, not unit tests of internals. What takes 2 processes
+(a profile another server holds, a sweep, an old daemon) runs the real entry point over stdio
+(`tests/stdio_server.py`), and `bitwarden unlock` runs on a pseudo-terminal
+(`tests/terminal.py`). `tests/test_profile_cleanup_safety.py` holds the rule that a cleanup
+never deletes a profile in use, nor anything that is not a profile. 3 files are exceptions:
 
 - `tests/test_credentials_uri_match.py` tests alone the function that decides where a password
   may be typed.
@@ -382,6 +389,18 @@ Full scenarios through the MCP surface, not unit tests of internals. 3 files are
 
 The last 2 drive a real browser through `SessionManager` on fake clocks (`tests/fake_clocks.py`),
 because days of disuse and a suspend are out of reach of a real-time test.
+
+A few tests still reach inside, because no scenario shows what they check: which
+browser a blank version selects (`test_config.py`), the release of element-store handles (`test_lifecycle.py`),
+the upload read budget (`test_upload_read.py`), the shutdown race and the watchdog's probes
+(`test_daemon_recovery.py`), the Windows shell and spawn flags
+(`test_credentials_bw_process.py`), and the checks that read the source
+(`test_driver_footprint.py`, `test_key_repeat.py`, `test_page_context.py`).
+
+2 helpers stand in for what a test cannot wait for or reach: `tests/driver_stall.py` suspends
+the driver in the middle of a key press, and `tests/local_proxy.py` is a proxy that also
+answers the exit address lookup, so a launch behind a proxy runs offline. Only a failed
+test keeps its folder, with its browser profile: a full run used to keep 17 GB.
 
 Nothing on GitHub runs the suite: run `make lint test test-oldest test-latest` before
 tagging a release. The suite runs an

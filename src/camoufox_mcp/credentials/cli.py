@@ -90,7 +90,7 @@ def run_cli(
         if args.command == "status":
             return asyncio.run(_status(context, accounts))
         if args.command == "unlock":
-            return asyncio.run(_unlock(context, accounts[0], getpass_fn))
+            return _unlock(context, accounts[0], getpass_fn)
         return asyncio.run(_lock(context, accounts))
     except TimeoutError:
         print("Error: Timeout: the keyring did not answer in time", file=stream)
@@ -145,16 +145,11 @@ async def _status(context: _Context, accounts: list[AccountConfig]) -> int:
     return EXIT_OK
 
 
-async def _unlock(
-    context: _Context, account: AccountConfig, getpass_fn: Callable[[str], str]
-) -> int:
-    if await _bw_status(context.runner, account, None) == "unauthenticated":
-        context.say(f"{account.name}: {login_hint(account)}")
+def _unlock(context: _Context, account: AccountConfig, getpass_fn: Callable[[str], str]) -> int:
+    """Prompt between 2 event loops, never inside one: ``asyncio.run`` takes SIGINT over,
+    and a Ctrl-C at a prompt blocking its loop was swallowed."""
+    if not asyncio.run(_can_unlock(context, account)):
         return EXIT_FAILED
-    # An expired key still in the store is locked and forgotten now, before the prompt:
-    # left there, a server sweeping it would `bw lock` this data dir after the new
-    # unlock, killing the key this command is about to store.
-    await SessionKeys(context.store, context.runner, context.clock).session_for(account)
     try:
         password = getpass_fn(f"Master password for {account.name}: ")
     except (EOFError, KeyboardInterrupt):
@@ -164,6 +159,21 @@ async def _unlock(
     if not password:
         context.say(f"{account.name}: no master password given; vault left locked")
         return EXIT_FAILED
+    return asyncio.run(_unlock_with(context, account, password))
+
+
+async def _can_unlock(context: _Context, account: AccountConfig) -> bool:
+    if await _bw_status(context.runner, account, None) == "unauthenticated":
+        context.say(f"{account.name}: {login_hint(account)}")
+        return False
+    # An expired key still in the store is locked and forgotten now, before the prompt:
+    # left there, a server sweeping it would `bw lock` this data dir after the new
+    # unlock, killing the key this command is about to store.
+    await SessionKeys(context.store, context.runner, context.clock).session_for(account)
+    return True
+
+
+async def _unlock_with(context: _Context, account: AccountConfig, password: str) -> int:
     raw = await context.runner.run(
         account,
         ("unlock", "--raw", "--passwordenv", _PASSWORD_ENV),
