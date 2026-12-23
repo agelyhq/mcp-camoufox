@@ -77,3 +77,17 @@ async def client(mcp_server: FastMCP, flask_server: str) -> AsyncIterator[Client
     """In-memory MCP client. On exit the lifespan closes every open session."""
     async with Client(mcp_server) as c:
         yield c
+
+
+@pytest.fixture
+def no_https() -> Iterator[None]:
+    """This process cannot fetch anything over HTTPS: whatever a test forgot to serve
+    locally fails at once, where it would otherwise reach the real addons.mozilla.org.
+
+    An environment variable is not enough: ``urlopen`` reads the proxies once, on its first
+    call in the process, and :func:`flask_server` has made that call already.
+    """
+    refused = urllib.request.ProxyHandler({"https": "http://127.0.0.1:1"})
+    urllib.request.install_opener(urllib.request.build_opener(refused))
+    yield
+    urllib.request.install_opener(urllib.request.build_opener())

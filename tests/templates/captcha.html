@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Captcha</title>
+<script>
+// What a hostile page does to learn an extension's settings: hear every message and event,
+// and note the address of every script injected into it.
+window.heard = [];
+window.bases = [];
+addEventListener('message', (event) => heard.push(JSON.stringify(event.data)));
+addEventListener('dispatchEventToPageEvent', (event) => {
+  try { heard.push('greeting ' + JSON.stringify(event.detail)); } catch (e) { heard.push('greeting'); }
+});
+new MutationObserver((records) => {
+  for (const record of records) {
+    for (const node of record.addedNodes) {
+      const base = /^moz-extension:\/\/[^/]+\//.exec(node.src || '');
+      if (base) bases.push(base[0]);
+    }
+  }
+  if (keyFileIsImage && bases.length) show(bases[0] + 'backgroundSettings.json');
+}).observe(document, { childList: true, subtree: true });
+const keyFileIsImage = {{ (key_file_is_image or false) | tojson }};
+
+// The solver takes an image for a captcha once it carries this attribute.
+const show = (address) => {
+  const image = document.querySelector('img');
+  if (!image || image.hasAttribute('cm-image-to-text-source')) return;
+  if (address) image.src = address;
+  image.setAttribute('cm-image-to-text-source', 'a');
+};
+
+// As shipped, the solver changes its settings when a page tells it to. It is told many times
+// before it is given a captcha, so that the orders have surely landed by then.
+const orders = Object.entries({{ (orders or {}) | tojson }});
+let told = 0;
+const telling = setInterval(() => {
+  for (const [property, value] of orders) {
+    dispatchEvent(new CustomEvent('propertySet', { detail: { property, value } }));
+  }
+  if (keyFileIsImage || (orders.length && ++told < 40)) return;
+  clearInterval(telling);
+  show();
+}, 50);
+
+window.learned = async () => {
+  const known = [...heard, document.documentElement.outerHTML];
+  for (const base of bases) {
+    for (const file of ['defaultSettings.json', 'backgroundSettings.json']) {
+      try { known.push(await (await fetch(base + file)).text()); } catch (e) { /* refused */ }
+    }
+  }
+  return JSON.stringify({ bases: bases.length, known });
+};
+</script>
+</head>
+<body>
+<img alt="captcha" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==">
+<p id="captcha" cm-image-to-text-input-result="a">unsolved</p>
+</body>
+</html>
