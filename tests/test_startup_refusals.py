@@ -42,6 +42,7 @@ def _refusal(variable: str) -> str:
         ("CAMOUFOX_VIEWPORT", "0x720"),
         ("CAMOUFOX_PROXY", "http://host:abc"),
         ("CAMOUFOX_PROXY", "http://host:99999"),
+        ("CAMOUFOX_PROXY", "http://[::1]:3128"),
         ("CAMOUFOX_HUMANIZE", "fast"),
         ("CAMOUFOX_HUMANIZE", "-1"),
     ],

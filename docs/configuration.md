@@ -16,7 +16,7 @@ out).
 | Variable | Default | What it does |
 |---|---|---|
 | `CAMOUFOX_HEADLESS` | a visible window | `true` (headless), `virtual` (Xvfb, Linux only), `false` (visible). See below. |
-| `CAMOUFOX_PROXY` | none | `http://user:pass@host:port`. Parsed into a Playwright proxy and turns on GeoIP, so timezone, locale and geolocation follow the exit IP. Credentials are percent-decoded, which is the only way to express a password containing `@` or `:`: write those `%40` and `%3A`, and a literal `%` as `%25`. An IPv6 host keeps its brackets, `http://[::1]:3128`. A non-numeric port is refused at startup. |
+| `CAMOUFOX_PROXY` | none | `http://user:pass@host:port`. Parsed into a Playwright proxy and turns on GeoIP, so timezone, locale and geolocation follow the exit IP. Credentials are percent-decoded, which is the only way to express a password containing `@` or `:`: write those `%40` and `%3A`, and a literal `%` as `%25`. An IPv6 address is refused at startup, since the browser cannot use one: give a host name that resolves to it. A non-numeric port is also refused at startup. |
 | `CAMOUFOX_DATA_DIR` | OS user data directory | Where profiles and logs live. |
 | `CAMOUFOX_VIEWPORT` | Camoufox default | Window size, for example `1280x720`. Both dimensions must be greater than 0. |
 | `CAMOUFOX_FINGERPRINT_OS` | random | `windows`, `linux` or `macos`. |
