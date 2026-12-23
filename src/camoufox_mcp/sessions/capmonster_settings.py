@@ -1,77 +1,69 @@
-"""Pure transforms on the CapMonster extension bundle: settings overlay and the patch.
+"""The settings files of a CapMonster bundle: the solve configuration, with and without a key.
 
-No network, no disk, no process state: every function takes data and returns data, so a
-test drives them directly. Two concerns live here, each measured against the real bundle:
-
-* ``build_default_settings`` writes the client key and the solve configuration into a copy
-  of the extension's ``defaultSettings.json`` (re-read by the extension on every settings
-  read, so it is authoritative as long as the popup is never opened);
-* ``patch_turnstile_filter`` removes the Firefox-only filter that strips ``Turnstile`` from
-  ``captchaList`` at read time, so Turnstile actually solves under Camoufox.
+The extension re-reads its ``defaultSettings.json`` on every start, so that file is
+authoritative as long as the popup is never opened. The patched bundle reads 2 of them
+(``capmonster_patches``): the background script the one holding the client key, every script
+running beside a page the one holding :data:`PAGE_KEY`.
 """
 
 from __future__ import annotations
 
 import copy
+import json
+import shutil
+from typing import TYPE_CHECKING, Any
 
 from camoufox_mcp.config_capmonster import CAPTCHA_LIST, CLICK_CAPTCHAS
+from camoufox_mcp.sessions.capmonster_patches import KEY_FILE, SETTINGS_FILE, PatchError
 
-# The exact minified substring both ``content.js`` and ``background.js`` carry inside
-# ``getSetting``: ``"firefox"===...getEnv()&&"captchaList"===...&&t instanceof
-# Array?t.filter((e=>"Turnstile"!==e)):t``. Removing just the ``.filter(...)`` call leaves
-# ``...?t:t`` (valid, a no-op), so Turnstile survives the Firefox branch. Validated against
-# the reference 1.4.6 bundle: present exactly once per file. If an upstream minifier
-# rename moves it, the patch reports "not matched" and the caller warns instead of crashing
-# (every other captcha type still solves without the patch).
-TURNSTILE_FILTER_SNIPPET = '.filter((e=>"Turnstile"!==e))'
+if TYPE_CHECKING:
+    from pathlib import Path
+
+# What the scripts running beside a page see for a client key. They only test that there is
+# one before they start solving; the background script alone sends it.
+PAGE_KEY = "held-by-the-background-script"
 
 
-def build_default_settings(
-    existing: dict,
-    key: str,
-    *,
-    captcha_list: tuple[str, ...] = CAPTCHA_LIST,
-    click_captchas: tuple[str, ...] = CLICK_CAPTCHAS,
-) -> dict:
-    """Overlay our solve configuration onto a copy of the shipped ``defaultSettings.json``.
+def blank_shipped_key(bundle: Path) -> None:
+    """Blank any client key the bundle ships: the shared cache carries no key at all."""
+    path = bundle / SETTINGS_FILE
+    path.write_text(json.dumps({**_read_settings(path), "clientKey": ""}), encoding="utf-8")
+
+
+def write_keyed_copy(bundle: Path, dest: Path, key: str) -> Path:
+    """Copy the cached, keyless ``bundle`` to ``dest`` and give the copy its ``key``."""
+    if dest.exists():
+        shutil.rmtree(dest)
+    shutil.copytree(bundle, dest)
+    shipped = _read_settings(bundle / SETTINGS_FILE)
+    for name, value in ((SETTINGS_FILE, PAGE_KEY), (KEY_FILE, key)):
+        settings = _solving_settings(shipped, value)
+        (dest / name).write_text(json.dumps(settings), encoding="utf-8")
+    return dest
+
+
+def _solving_settings(shipped: dict[str, Any], key: str) -> dict[str, Any]:
+    """Overlay our solve configuration onto a copy of the shipped settings.
 
     Only the fields that drive auto-solving are set; every other field the extension ships
     (proxy, delays, ignore list, selectors) is preserved. ``isManualResolving: false`` is
-    the switch that keeps solving automatic, and the client key is written verbatim. The
-    input is never mutated, so the shared cache's copy stays untouched.
+    the switch that keeps solving automatic.
     """
-    settings = copy.deepcopy(existing)
+    settings = copy.deepcopy(shipped)
     settings["clientKey"] = key
     settings["isEnabled"] = True
     settings["isManualResolving"] = False
-    settings["captchaList"] = list(captcha_list)
+    settings["captchaList"] = list(CAPTCHA_LIST)
     for field in ("autoClick", "autoSolve"):
-        current = dict(settings.get(field) or {})
-        for name in click_captchas:
-            current[name] = True
-        settings[field] = current
+        settings[field] = {**(settings.get(field) or {}), **dict.fromkeys(CLICK_CAPTCHAS, True)}
     return settings
 
 
-def without_client_key(existing: dict) -> dict:
-    """A copy of the shipped settings with the client key blanked.
-
-    The AMO bundle ships a demo ``clientKey``; the shared cache must carry no key at all
-    (ours is written only into the per-launch copy), so the cache's settings are blanked at
-    install time. Never mutates the input.
-    """
-    settings = copy.deepcopy(existing)
-    settings["clientKey"] = ""
+def _read_settings(path: Path) -> dict[str, Any]:
+    try:
+        settings = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise PatchError(f"{path.name} is missing or does not parse") from exc
+    if not isinstance(settings, dict):
+        raise PatchError(f"{path.name} does not hold an object")
     return settings
-
-
-def patch_turnstile_filter(source: str) -> tuple[str, bool]:
-    """Strip the Firefox Turnstile filter from an extension script. Idempotent.
-
-    Returns ``(patched_source, matched)``: ``matched`` is ``False`` when the snippet is
-    absent (an already-patched or restructured bundle), and the source is returned
-    unchanged in that case.
-    """
-    if TURNSTILE_FILTER_SNIPPET not in source:
-        return source, False
-    return source.replace(TURNSTILE_FILTER_SNIPPET, ""), True

@@ -2,12 +2,13 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from camoufox_mcp.sessions.addons import cleanup_addons, prepare_addons
+from camoufox_mcp.sessions.addons import prepare_addons
+from camoufox_mcp.sessions.addons_root import AddonsRoot
+from camoufox_mcp.sessions.browser_start import start_browser
 from camoufox_mcp.sessions.capmonster_addon import append_capmonster
 from camoufox_mcp.sessions.launch import build_launch_kwargs
 from camoufox_mcp.sessions.page import Page
 from camoufox_mcp.sessions.page_book import PageBook
-from camoufox_mcp.sessions.quiet import quiet_stdio
 from camoufox_mcp.sessions.teardown import (
     CONTEXT_CLOSE_TIMEOUT,
     TAB_CLOSE_TIMEOUT,
@@ -16,8 +17,6 @@ from camoufox_mcp.sessions.teardown import (
 )
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from playwright.async_api import BrowserContext, Playwright
 
     from camoufox_mcp.config import ServerConfig
@@ -39,16 +38,19 @@ class Session:
         profile: str,
         playwright: Playwright,
         context: BrowserContext,
-        addons_tmpdir: Path | None,
+        addons_root: AddonsRoot,
         init_options: SessionInitOptions,
+        solver_problem: str | None = None,
     ) -> None:
         self.profile = profile
+        # Why this browser has no captcha solver although one was wanted; None otherwise.
+        self.solver_problem = solver_problem
         # What this browser was launched with, frozen with it. Read by the idle close
         # (``keep_alive``, and the options a relaunch it causes must reuse).
         self.init_options = init_options
         self._pw = playwright
         self._context = context
-        self._addons_tmpdir = addons_tmpdir
+        self._addons_root = addons_root
         self._pages = PageBook()
 
     @classmethod
@@ -59,49 +61,33 @@ class Session:
         profile: str,
         opts: SessionInitOptions,
     ) -> Session:
-        from camoufox.async_api import AsyncNewBrowser
-        from playwright.async_api import async_playwright
-
         user_data_dir = config.ensure_profile_dir(profile)
-        addon_dirs, addons_tmpdir = await prepare_addons(
-            config.addon_urls, cache_dir=config.ensure_addons_dir()
-        )
-        # The keyed CapMonster copy rides in addon_dirs too, under the same temp root so
-        # the existing cleanup removes it (and the client key with it) at close. It appends
-        # nothing unless a key is configured and the session opted in.
-        addons_tmpdir = await append_capmonster(config, opts, addon_dirs, addons_tmpdir)
-
-        # Everything the browser needs is now on disk, so every failure below has to
-        # take the extracted addons and the driver with it.
-        pw: Playwright | None = None
+        # Whatever ends this launch, a cancellation included, takes the extracted addons (and
+        # the client key in the CapMonster copy) with it.
+        addons_root = AddonsRoot()
         try:
+            addon_dirs = await prepare_addons(
+                config.addon_urls, cache_dir=config.ensure_addons_dir(), root=addons_root
+            )
+            # Appends nothing unless a key is configured and the session opted in.
+            solver_problem = await append_capmonster(config, opts, addon_dirs, addons_root)
             kwargs = build_launch_kwargs(config, opts, user_data_dir, addon_dirs)
-            pw = await async_playwright().start()
-            # The one call that prints: on a first launch camoufox fetches the browser
-            # build and the GeoIP database and reports progress on stdout. The silence
-            # covers it alone, because it swaps the process streams: everything else
-            # here logs to a file, and anything running concurrently would have had its
-            # own output swallowed too.
-            with quiet_stdio():
-                context = await AsyncNewBrowser(pw, **kwargs)
+            pw, context = await start_browser(kwargs)
         except BaseException:
-            try:
-                if pw is not None:
-                    await stop_driver(pw)
-            finally:
-                cleanup_addons(addons_tmpdir)
+            addons_root.remove()
             raise
 
         session = cls(
             profile=profile,
             playwright=pw,
             context=context,
-            addons_tmpdir=addons_tmpdir,
+            addons_root=addons_root,
             init_options=opts,
+            solver_problem=solver_problem,
         )
         try:
             await session._open_initial_page()
-        except Exception:
+        except BaseException:
             # The browser is already running at this point, and only this object knows
             # how to stop it. Left to the caller, which holds nothing but the profile
             # filelock, the Camoufox process would outlive the failure and keep the
@@ -156,7 +142,7 @@ class Session:
             try:
                 await stop_driver(self._pw)
             finally:
-                cleanup_addons(self._addons_tmpdir)
+                self._addons_root.remove()
 
     async def _open_initial_page(self) -> None:
         """Adopt the context's pages (or open one). Never sets a viewport size.

@@ -11,6 +11,7 @@ from camoufox_mcp.background import start_idle_reaper, start_profile_sweeper, st
 from camoufox_mcp.deadlines import bounded
 from camoufox_mcp.proxy_url import redact_proxy
 from camoufox_mcp.sessions import SessionManager
+from camoufox_mcp.sessions.addons_root import remove_orphans
 from camoufox_mcp.sessions.capmonster_refresh import schedule_capmonster_refresh
 from camoufox_mcp.telemetry import TelemetryLogger, UsageRecord, now_iso
 from camoufox_mcp.tools import register_all_tools
@@ -109,6 +110,8 @@ CAPTCHAS
 - reCAPTCHA, hCaptcha and Turnstile are solved automatically in the background when a page
   shows one; wait and reload rather than trying to solve it yourself. Pass
   navigate(captcha_solver=false) to opt a profile out.
+- "captcha solver off: <reason>" in a `navigate` or `list_sessions` result means nothing is
+  solved in that browser: its extension was not safe to load. Do not wait for a solve.
 """
 
 
@@ -215,6 +218,7 @@ def build_server(config: ServerConfig, deps: ToolDeps | None = None) -> FastMCP:
     @asynccontextmanager
     async def lifespan(_server: FastMCP) -> AsyncIterator[dict[str, object]]:
         _log_server_start(config, telemetry)
+        await asyncio.to_thread(remove_orphans)
         await ensure_browser_present(config)
         refresh = schedule_refresh(config)
         capmonster = schedule_capmonster_refresh(config)

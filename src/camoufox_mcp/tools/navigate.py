@@ -8,6 +8,7 @@ from camoufox_mcp.config import parse_headless, validate_fingerprint_os
 from camoufox_mcp.sessions.retention_store import is_retention_days
 from camoufox_mcp.tools._base import DEFAULT_TIMEOUT_MS, get_page, get_session, tool
 from camoufox_mcp.tools._observe import ObserveMode, validate_observe
+from camoufox_mcp.tools._solver_note import solver_note
 
 if TYPE_CHECKING:
     from fastmcp import FastMCP
@@ -107,6 +108,8 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
         result = f"Navigated to: {await page.title()} ({page.url})"
         if supplied and already_active:
             result += f" (options ignored: {', '.join(supplied)}; session already active)"
+        if not already_active:
+            result += solver_note(session)
         return result
 
 
