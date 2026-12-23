@@ -179,11 +179,11 @@ tag builds, refuses a tag disagreeing with the built version, then publishes thr
 manual approval. **It tests nothing**: run `make lint test test-oldest test-latest` here before
 tagging. `test-oldest` runs 3.12, because a 3.13 stdlib behaviour once satisfied an assertion our
 code owed. `make hooks` installs the gitleaks pre-commit hook. Never add a unit test, except in
-`tests/test_credentials_uri_match.py` (where a password may be typed). `make test-latest` runs
+`tests/test_credentials_uri_match.py` (where a password may be typed); `test_retention_sessions.py`
+and `test_idle_reaper_logic.py` stay (fake clocks, real browser). `make test-latest` runs
 `tests/test_stdio_startup.py` on the UNLOCKED resolution `uv tool install` gives users
-(`uv.lock` binds only `uv sync`, fastmcp unbounded above): the 0.4.0 stdio crash reproduced
-only on fastmcp 4 / mcp 2 while the locked stack passed with the bug present. **No test may
-wait a duration before asserting**: wait for the appearance, deadline as guardrail, via
+(`uv.lock` binds only `uv sync`): the 0.4.0 stdio crash passed the locked stack. **No test may wait
+a duration before asserting**: wait for the appearance, deadline as guardrail, via
 `tests/waits.py:poll_until`. Shared test code lives only in `tests/`; `tools/list` budgeted in `tests/payload_baseline.json`.
 
 ## Out of scope

@@ -371,9 +371,19 @@ guards both facts.
 
 ## 🧪 Testing
 
-Full scenarios through the MCP surface, not unit tests of internals. One exception:
-`tests/test_credentials_uri_match.py` tests alone the function that decides where a password
-may be typed. Nothing on GitHub runs the suite: run `make lint test test-latest` before
+Full scenarios through the MCP surface, not unit tests of internals. 3 files are exceptions:
+
+- `tests/test_credentials_uri_match.py` tests alone the function that decides where a password
+  may be typed.
+- `tests/test_retention_sessions.py` guards the deletion of profiles from disk, which cannot be
+  undone and takes the logins with it: an open profile is never deleted, and doubt keeps it.
+- `tests/test_idle_reaper_logic.py` guards the automatic close of idle browsers: never during a
+  call, never because the machine was suspended, and a launch racing a close succeeds.
+
+The last 2 drive a real browser through `SessionManager` on fake clocks (`tests/fake_clocks.py`),
+because days of disuse and a suspend are out of reach of a real-time test.
+
+Nothing on GitHub runs the suite: run `make lint test test-oldest test-latest` before
 tagging a release. The suite runs an
 in-memory `fastmcp.Client` against the real tool set, a real Camoufox browser, and a
 local Flask server serving `tests/templates/*.html`. Nothing browser-side is mocked

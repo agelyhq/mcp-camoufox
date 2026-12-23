@@ -67,7 +67,8 @@ These are enforced in review, so knowing them up front saves a round trip.
   `config.py`. Never the other way round. `dom/` must not import from `sessions/`.
 - **`config.py` is the only module that reads `os.environ`.**
 - **Tests are full scenarios** driven through the MCP surface, not unit tests of
-  individual functions. One exception: `tests/test_credentials_uri_match.py`.
+  individual functions. 3 files are exceptions, listed with their reasons in
+  [architecture.md](architecture.md#-testing).
 - `from __future__ import annotations` at the top of every module.
 
 The full set of invariants lives in [CLAUDE.md](../CLAUDE.md), and the reasoning
