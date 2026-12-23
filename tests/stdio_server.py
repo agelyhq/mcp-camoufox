@@ -26,7 +26,8 @@ EXIT_DEADLINE_S = 60.0
 
 def stdio_client(**env: str) -> Client:
     """A client on a server process of its own, which ends with the client."""
-    assert os.environ.get("CAMOUFOX_DATA_DIR"), "isolate the environment before a real server"
+    isolated = os.environ.get("CAMOUFOX_DATA_DIR") or env.get("XDG_DATA_HOME")
+    assert isolated, "isolate the environment before a real server"
     return Client(
         StdioTransport(
             sys.executable, list(SERVER_ARGS), env={**os.environ, **env}, keep_alive=False

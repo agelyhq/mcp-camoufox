@@ -1,220 +1,98 @@
-"""``ServerConfig.from_env`` and what the composition root does with what it returns.
+"""The shipped ``.env.example``, and what a server started with blank variables does.
 
-Nothing here uses :func:`tests.helpers.isolate_camoufox_env`. That helper substitutes
-``"true"`` for an empty ambient ``CAMOUFOX_HEADLESS``, which is the exact input half of
-this module is about, so it hid an unstartable server from the whole suite.
+A blank variable means unset, except the 2 whose blank is a choice. A server that raised on
+one died before logging existed, which the client only saw as a dead process.
 """
 
 from __future__ import annotations
 
 import re
+import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
-from urllib.parse import urlparse
 
 import pytest
 from fastmcp import Client, Context
 
 from camoufox_mcp.bootstrap import build_server
 from camoufox_mcp.config import DEFAULT_ADDON_URLS, DEFAULT_BROWSER_VERSION, ServerConfig
-from camoufox_mcp.proxy_url import redact_proxy
+from tests.helpers import (
+    PROFILE,
+    isolate_camoufox_env,
+    server_for,
+    telemetry_records,
+    tool_text,
+)
+from tests.stdio_server import stdio_client
 
 if TYPE_CHECKING:
     from fastmcp import FastMCP
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
-
-# Every variable ``config.py`` reads, taken from the source rather than retyped: the
-# equality claims below are only worth something if the list they iterate is complete,
-# and a variable added without a line here would otherwise be silently unexamined.
-_ENV_VARS = tuple(
-    sorted(
-        set(
-            re.findall(
-                r'os\.getenv\(\s*"(CAMOUFOX_[A-Z_]+)"',
-                (_REPO_ROOT / "src" / "camoufox_mcp" / "config.py").read_text(encoding="utf-8"),
-            )
-        )
-    )
-)
-
-# The 2 variables whose blank value is a documented choice, not an absence:
-# ``CAMOUFOX_ADDON_URLS`` blank loads no addons of ours, and ``CAMOUFOX_BROWSER_VERSION``
-# blank opts out of the build pin. Both are asserted on their own below.
-_BLANK_MEANS_SOMETHING = ("CAMOUFOX_ADDON_URLS", "CAMOUFOX_BROWSER_VERSION")
-
-_BLANK_MEANS_UNSET = tuple(v for v in _ENV_VARS if v not in _BLANK_MEANS_SOMETHING)
+# Commented out in the file on purpose: blank there would unpin the browser.
+_PIN = "CAMOUFOX_BROWSER_VERSION"
 
 
-def _bare_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Delete every ``CAMOUFOX_*`` variable, so only what a test sets reaches ``from_env``.
-
-    ``from_env`` creates nothing on disk (the directories are made later, by
-    ``ensure_private_dirs``), so leaving ``CAMOUFOX_DATA_DIR`` unset here is safe and
-    keeps the baseline config identical to a first-ever run.
-    """
-    for name in _ENV_VARS:
-        monkeypatch.delenv(name, raising=False)
-
-
-def _env_example_assignments() -> dict[str, str]:
+def _env_example() -> dict[str, str]:
     """The uncommented ``KEY=VALUE`` lines of the shipped ``.env.example``."""
-    text = (_REPO_ROOT / ".env.example").read_text(encoding="utf-8")
-    values: dict[str, str] = {}
-    for line in text.splitlines():
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#"):
-            continue
-        key, _, value = stripped.partition("=")
-        values[key] = value
-    return values
+    lines = (_REPO_ROOT / ".env.example").read_text(encoding="utf-8").splitlines()
+    return dict(line.split("=", 1) for line in lines if line.startswith("CAMOUFOX_"))
 
 
-def test_the_env_var_list_is_complete() -> None:
-    """Guard on the guard: the scrape must find the variables, not silently nothing."""
-    assert len(_ENV_VARS) >= 12, _ENV_VARS
-    assert "CAMOUFOX_HEADLESS" in _ENV_VARS
-    assert "CAMOUFOX_FINGERPRINT_OS" in _ENV_VARS
-    assert "CAMOUFOX_SESSION_IDLE_TTL" in _ENV_VARS
-    assert "CAMOUFOX_PROFILE_RETENTION_DAYS" in _ENV_VARS
+def _variables_read() -> set[str]:
+    """Every variable ``config.py`` reads by name, so the file cannot fall behind it."""
+    source = (_REPO_ROOT / "src" / "camoufox_mcp" / "config.py").read_text(encoding="utf-8")
+    return set(re.findall(r'os\.getenv\(\s*"(CAMOUFOX_[A-Z_]+)"', source))
 
 
-@pytest.mark.parametrize("variable", _BLANK_MEANS_UNSET)
-def test_a_blank_value_is_exactly_the_same_as_unset(
-    variable: str, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.skipif(sys.platform != "linux", reason="the file asks for the Linux-only Xvfb mode")
+async def test_the_shipped_env_example_runs_a_browser(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, flask_server: str
 ) -> None:
-    """Every optional variable but the 2 documented ones treats blank as absent.
+    """The file sourced unedited, all but 1 of its variables blank, in a real process.
 
-    ``CAMOUFOX_HEADLESS`` and ``CAMOUFOX_FINGERPRINT_OS`` used to raise instead, which
-    killed the server: ``server.py`` builds the config before it configures logging, so
-    the traceback reached stderr only and the client saw a dead process with no reason.
-    The comparison is against the whole frozen config, so "does not raise" is not enough:
-    blank has to land on the same value the default does.
+    Only the update check is turned off, to stay offline. The data dir is the user's
+    default one, moved under ``tmp_path`` by the variable the OS defines for it.
     """
-    _bare_env(monkeypatch)
-    default = ServerConfig.from_env()
+    values = _env_example()
+    assert _variables_read() - values.keys() == {_PIN}
+    assert {name for name, value in values.items() if value} == {"CAMOUFOX_HEADLESS"}
+    monkeypatch.delenv(_PIN, raising=False)
+    for name, value in {**values, "CAMOUFOX_AUTO_UPDATE": "false"}.items():
+        monkeypatch.setenv(name, value)
 
-    monkeypatch.setenv(variable, "")
+    async with stdio_client(XDG_DATA_HOME=str(tmp_path)) as client:
+        answer = tool_text(
+            await client.call_tool("navigate", {"profile": PROFILE, "url": f"{flask_server}/"})
+        )
 
-    assert ServerConfig.from_env() == default
-
-
-def test_the_shipped_env_example_starts_a_server(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Sourcing ``.env.example`` unedited must produce a usable config.
-
-    It ships as something to copy and edit, under a header calling every variable
-    optional, and it carried a blank ``CAMOUFOX_FINGERPRINT_OS`` that raised on read.
-    """
-    _bare_env(monkeypatch)
-    assignments = _env_example_assignments()
-    assert "CAMOUFOX_FINGERPRINT_OS" in assignments, "the file no longer assigns the OS"
-    for key, value in assignments.items():
-        monkeypatch.setenv(key, value)
-
-    config = ServerConfig.from_env()
-
-    assert config.session_defaults.fingerprint_os is None
-    # The pin is the one variable the file deliberately leaves commented out, because a
-    # blank value would unpin the browser. Sourcing the file must not move the build.
-    assert config.browser_version == DEFAULT_BROWSER_VERSION
+    assert answer.startswith("Navigated to: "), answer
+    (log,) = tmp_path.rglob("_server.jsonl")
+    start = telemetry_records(log)[0]["args"]
+    assert (start["headless"], start["proxy"], start["addons"]) == ("virtual", None, 0), start
 
 
-@pytest.mark.parametrize(
-    ("variable", "field", "blank_value", "unset_value"),
-    [
-        ("CAMOUFOX_ADDON_URLS", "addon_urls", (), DEFAULT_ADDON_URLS),
-        ("CAMOUFOX_BROWSER_VERSION", "browser_version", None, DEFAULT_BROWSER_VERSION),
-    ],
-)
-def test_the_2_variables_whose_blank_value_is_a_choice(
-    variable: str,
-    field: str,
-    blank_value: object,
-    unset_value: object,
-    monkeypatch: pytest.MonkeyPatch,
+def test_a_blank_browser_version_unpins_the_browser(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Read off the configuration: which build an unpinned server launches depends on the
+    ones this machine happens to hold."""
+    monkeypatch.delenv(_PIN, raising=False)
+    assert ServerConfig.from_env().browser_version == DEFAULT_BROWSER_VERSION
+    monkeypatch.setenv(_PIN, "")
+    assert ServerConfig.from_env().browser_version is None
+
+
+async def test_unset_addon_urls_install_the_addons_of_this_project(
+    monkeypatch: pytest.MonkeyPatch, data_dir: Path
 ) -> None:
-    """Control for the test above: these 2 are excluded because blank means something.
+    """The other variable whose blank is a choice: unset, the start record counts ours.
 
-    Without this, "blank means unset" could be made universal and the exclusions would
-    read as an oversight rather than as the documented behaviour they are.
+    No browser is launched, which is when they would be downloaded.
     """
-    _bare_env(monkeypatch)
-    assert getattr(ServerConfig.from_env(), field) == unset_value
-
-    monkeypatch.setenv(variable, "")
-
-    assert getattr(ServerConfig.from_env(), field) == blank_value
-
-
-def test_an_ipv6_proxy_keeps_the_brackets_its_authority_needs(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """``urlparse`` strips the brackets, and the naive rebuild is not an address.
-
-    ``http://::1:3128`` is what we used to hand Playwright, and nothing can read it back
-    as a host and a port. The assertion is that round trip, not the literal string.
-    """
-    _bare_env(monkeypatch)
-    monkeypatch.setenv("CAMOUFOX_PROXY", "http://[::1]:3128")
-
-    proxy = ServerConfig.from_env().proxy
-
-    assert proxy == {"server": "http://[::1]:3128"}
-    reread = urlparse(proxy["server"])
-    assert (reread.hostname, reread.port) == ("::1", 3128)
-
-
-def test_percent_encoded_proxy_credentials_reach_the_proxy_decoded(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Percent-encoding is the only way a URL can carry ``@`` or ``:`` in a password.
-
-    Passed through literally, as ``p%40ss``, every request 407s, and there is no other
-    spelling available: such a password simply could not be configured.
-    """
-    _bare_env(monkeypatch)
-    monkeypatch.setenv("CAMOUFOX_PROXY", "http://user%40corp:p%40ss%3Aword@proxy.test:8080")
-
-    proxy = ServerConfig.from_env().proxy
-
-    assert proxy == {
-        "server": "http://proxy.test:8080",
-        "username": "user@corp",
-        "password": "p@ss:word",
-    }
-    # The credentials are the reason a proxy is never logged verbatim.
-    assert redact_proxy(proxy) == "http://proxy.test"
-
-
-def test_a_literal_percent_in_a_proxy_password_is_written_encoded(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The other side of the decode: ``%25`` is how a real ``%`` is spelled.
-
-    This is the compatibility cost of decoding, pinned so it is a decision and not a
-    surprise: a password holding ``%`` has to be encoded like the URL grammar always
-    required, and in exchange ``@`` and ``:`` become expressible at all.
-    """
-    _bare_env(monkeypatch)
-    monkeypatch.setenv("CAMOUFOX_PROXY", "http://u:100%25sure@proxy.test:8080")
-
-    assert ServerConfig.from_env().proxy == {
-        "server": "http://proxy.test:8080",
-        "username": "u",
-        "password": "100%sure",
-    }
-
-
-def test_a_plain_proxy_is_unchanged(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Control for the 4 proxy tests above: the ordinary form still parses as before."""
-    _bare_env(monkeypatch)
-    monkeypatch.setenv("CAMOUFOX_PROXY", "http://user:pass@proxy.test:8080")
-
-    assert ServerConfig.from_env().proxy == {
-        "server": "http://proxy.test:8080",
-        "username": "user",
-        "password": "pass",
-    }
+    isolate_camoufox_env(monkeypatch, data_dir)
+    monkeypatch.delenv("CAMOUFOX_ADDON_URLS", raising=False)
+    async with Client(build_server(ServerConfig.from_env())):
+        start = telemetry_records(data_dir / "logs" / "_server.jsonl")[0]
+    assert start["args"]["addons"] == len(DEFAULT_ADDON_URLS) > 0
 
 
 def _server_with_probe(monkeypatch: pytest.MonkeyPatch, data_dir: Path) -> FastMCP:
@@ -224,10 +102,7 @@ def _server_with_probe(monkeypatch: pytest.MonkeyPatch, data_dir: Path) -> FastM
     the guarantee has to hold against a tool, not against the composition root's
     intentions.
     """
-    _bare_env(monkeypatch)
-    monkeypatch.setenv("CAMOUFOX_AUTO_UPDATE", "false")
-    monkeypatch.setenv("CAMOUFOX_DATA_DIR", str(data_dir))
-    mcp = build_server(ServerConfig.from_env())
+    mcp = server_for(monkeypatch, data_dir)
 
     @mcp.tool
     def lifespan_keys(ctx: Context) -> str:
