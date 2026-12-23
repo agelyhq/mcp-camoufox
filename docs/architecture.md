@@ -371,7 +371,11 @@ guards both facts.
 
 ## 🧪 Testing
 
-Full scenarios through the MCP surface, not unit tests of internals. 3 files are exceptions:
+Full scenarios through the MCP surface, not unit tests of internals. What takes 2 processes
+(a profile another server holds, a sweep, an old daemon) runs the real entry point over stdio
+(`tests/stdio_server.py`), and `bitwarden unlock` runs on a pseudo-terminal
+(`tests/terminal.py`). `tests/test_profile_cleanup_safety.py` holds the rule that a cleanup
+never deletes a profile in use, nor anything that is not a profile. 3 files are exceptions:
 
 - `tests/test_credentials_uri_match.py` tests alone the function that decides where a password
   may be typed.
@@ -382,6 +386,13 @@ Full scenarios through the MCP surface, not unit tests of internals. 3 files are
 
 The last 2 drive a real browser through `SessionManager` on fake clocks (`tests/fake_clocks.py`),
 because days of disuse and a suspend are out of reach of a real-time test.
+
+A few tests still reach inside, because no scenario shows what they check: the proxy URL and
+blank variables (`test_config.py`), the release of element-store handles (`test_lifecycle.py`),
+the upload read budget (`test_upload_read.py`), the shutdown race and the watchdog's probes
+(`test_daemon_recovery.py`), the Windows shell and spawn flags
+(`test_credentials_bw_process.py`), and the checks that read the source
+(`test_driver_footprint.py`, `test_key_repeat.py`, `test_page_context.py`).
 
 Nothing on GitHub runs the suite: run `make lint test test-oldest test-latest` before
 tagging a release. The suite runs an

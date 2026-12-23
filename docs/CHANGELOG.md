@@ -4,6 +4,21 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- `close_page` on the last tab left a session nothing could use: the browser drops its window
+  with that tab and refuses to open another, so `new_page` and `navigate` failed until
+  `close_session`. A blank tab now replaces it, and the result names its index.
+- Ctrl-C at the `mcp-camoufox bitwarden unlock` prompt was swallowed and the prompt stayed. It
+  now ends the command in 1 line, the vault left locked.
+
+### Known issue
+
+- `CAMOUFOX_HUMANIZE` has no effect on the pinned 159.0-beta.43 build
+  ([decisions.md](decisions.md#humanized-cursor-off-by-default)).
+
 ## [0.9.0] - 2026-12-17
 
 **Optional CapMonster captcha solving, off by default.** Setting `CAMOUFOX_CAPMONSTER_KEY`

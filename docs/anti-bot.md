@@ -74,7 +74,7 @@ try the same site from your laptop before blaming the fingerprint.
 type and scroll. From the Camoufox README: "Anti-bot systems also run client-side
 scripts to monitor your behavior. This isn't perfect. It may still be detected." A
 humanised cursor exists (see `CAMOUFOX_HUMANIZE` in
-[configuration.md](configuration.md)) but it is best effort, and it is off by default
+[configuration.md](configuration.md)) but the pinned 159 build ignores it, and it is off by default
 because it can wedge the browser with no timeout and no recovery. The mechanism, and why
 the upstream fixes do not cover it, are in [decisions.md](decisions.md).
 

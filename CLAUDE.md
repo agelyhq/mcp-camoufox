@@ -141,7 +141,7 @@ differentiators, credits), never grows a reference section, and names no other p
   Retention deletes a dir only under its launch AND file locks; doubt keeps it; `-1`: never.
 - `humanize` is opt-in and off by default: a missed `hit-renderer` ack wedges a
   process-global dispatch chain with no timeout, measured at 2,004,856 ms in production.
-  When set it reaches Camoufox as a **float**, ours, though camoufox 0.5.9 now casts too.
+  When set it reaches Camoufox as a **float**, ours. The pinned 159 ignores it (strict xfail).
 - Camoufox ships uBlock Origin, excluded when EITHER `CAMOUFOX_BUNDLED_ADDONS=false` OR a
   session passed `block_trackers=false` (unioned). Only that option sends prefs, no other is
   ever set (`launch.py:TRACKER_PREFS_OFF`); on 159 they land on the DEFAULT branch (a profile
@@ -180,7 +180,7 @@ manual approval. **It tests nothing**: run `make lint test test-oldest test-late
 tagging. `test-oldest` runs 3.12, because a 3.13 stdlib behaviour once satisfied an assertion our
 code owed. `make hooks` installs the gitleaks pre-commit hook. Never add a unit test, except in
 `tests/test_credentials_uri_match.py` (where a password may be typed); `test_retention_sessions.py`
-and `test_idle_reaper_logic.py` stay (fake clocks, real browser). `make test-latest` runs
+and `test_idle_reaper_logic.py` stay (fake clocks, real browser). 2 processes: `tests/stdio_server.py`. `make test-latest` runs
 `tests/test_stdio_startup.py` on the UNLOCKED resolution `uv tool install` gives users
 (`uv.lock` binds only `uv sync`): the 0.4.0 stdio crash passed the locked stack. **No test may wait
 a duration before asserting**: wait for the appearance, deadline as guardrail, via
