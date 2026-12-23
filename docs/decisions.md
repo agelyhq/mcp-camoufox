@@ -122,7 +122,7 @@ float conversion stays, so the guarantee does not depend on upstream.
 
 ## Camoufox and Playwright are pinned together, and so is the browser build
 
-`pyproject.toml` bounds both (`camoufox[geoip]>=0.5.9,<0.6`, `playwright>=1.60,<1.61`) and
+`pyproject.toml` bounds both (`camoufox[geoip]>=0.5.9,<0.5.10`, `playwright>=1.60,<1.61`) and
 that is deliberate. An unbounded transitive Playwright once drifted ahead of the installed
 Camoufox binary's Juggler schema and started emitting a `Browser.setDefaultViewport`
 payload the binary rejected. Every launch failed until the binary auto-updated. It was a
@@ -146,6 +146,15 @@ So every launch names its build (`updater/builds.py:launch_build`):
 `CAMOUFOX_BROWSER_VERSION` pins the build we actually test against, and `latest` is the
 newest build published for the platform, resolved and installed by name by this server.
 Leave it at `latest` only if you want that drift.
+
+The ceiling on camoufox is `<0.5.10` because 0.5.11 (2026-12-13, there is no 0.5.10) is not a
+patch of that launcher. It is a shim over the renamed `camoucat`, which it requires with no upper
+bound, so every new camoucat release would reach users under an unchanged camoufox pin. It also
+keeps its browsers in its own cache: it reads `~/.cache/camoucat` as soon as that folder exists,
+and `~/.cache/camoufox` only while it does not. With `<0.6`, `uv tool install` resolved 0.5.11,
+and `make test-latest` failed on every machine holding both folders, because the pinned build sat
+in the one the new launcher no longer reads. Moving to `camoucat` is a migration of its own, with
+its own bounds and the full suite run on it.
 
 When bumping any of the 3, bump them consciously and re-run the full E2E suite.
 
