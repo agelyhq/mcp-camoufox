@@ -6,9 +6,10 @@ password one character too long is a failed login. So when a key took long enoug
 to be possible, and only then, the field is compared with the text, and a field that does
 not hold it is cleared and typed again.
 
-A field can differ for reasons of its own (a mask, a ``maxlength``, a form sent by the
-text's own Enter). Typing again changes nothing there, and an attempt no key of which was
-slow is taken as it is, so such a page only ever costs the retries, and a note.
+A field can differ for reasons of its own (a mask, a ``maxlength``). Typing again changes
+nothing there, and an attempt no key of which was slow is taken as it is, so such a page
+only ever costs the retries, and a note. A text holding an Enter is never typed again: the
+page may have sent it, and an emptied chat box would then send the same message twice.
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ from typing import TYPE_CHECKING
 
 from camoufox_mcp.dom.errors import raise_for, stale_uid
 from camoufox_mcp.dom.identity import element_call
-from camoufox_mcp.dom.keys import MAX_ATTEMPTS, tap_key, type_text
+from camoufox_mcp.dom.keys import ENTER_CHARS, MAX_ATTEMPTS, tap_key, type_text
 
 if TYPE_CHECKING:
     from camoufox_mcp.dom.page_protocol import ActionablePage
@@ -36,13 +37,14 @@ async def type_plain(
     ``before`` is how many characters the field keeps in front of the text. A field that
     kept some is not typed again: what to clear would be a guess.
     """
+    repeatable = clear_first and not any(char in ENTER_CHARS for char in text)
     for attempt in range(1, MAX_ATTEMPTS + 1):
         if not await type_text(page.raw.keyboard, text):
             return True
         exact, focused = await _holds(page, uid, text, before)
         if exact:
             return True
-        if attempt == MAX_ATTEMPTS or not (clear_first and focused):
+        if attempt == MAX_ATTEMPTS or not (repeatable and focused):
             return False
         info = await element_call(page, "prepareFill", uid, {"clear": True})
         raise_for(info, uid, op="prepareFill")

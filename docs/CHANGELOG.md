@@ -20,13 +20,12 @@ All notable changes to this project are documented here. The format follows
   full test run, on a password field. A press that takes that long is now followed by a look at
   the field. `fill`, `fill_form` and `fill_credential` clear and type again, 3 attempts in all,
   then say so: a note for the first 2, `refused: a key may have been typed twice; the field may
-  hold a wrong value` for the vault. `fill(clear_first=false)` is not typed again, it only gets
-  the note. `press_key` is not covered. No value was ever shown by this defect.
-
+  hold a wrong value` for the vault. `fill(clear_first=false)` and a value holding a line break,
+  which the page may have sent already, are not typed again: they only get the note.
+  `press_key` is not covered. No value was ever shown by this defect.
 - `CAMOUFOX_PROXY` with an IPv6 address, `http://[::1]:3128`, started a server on which no page
   could load: the browser looks the bracketed address up as a name. It is now refused at
   startup. A host name that resolves to the address works.
-
 - The daemon's Unix socket could stay writable by every local user (`0o666`) for the daemon's
   life: it was tightened once, sometimes just before the HTTP server set its own mode. The mode
   is now held for 10 s. Its directory was and is `0o700`, so no other user could reach it.

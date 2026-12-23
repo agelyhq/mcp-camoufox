@@ -32,6 +32,12 @@ COUNT_REPEATS_JS = (
     "(() => { window.__repeats = 0; document.addEventListener('keydown',"
     " (e) => { if (e.repeat) window.__repeats++; }, true); return 1; })()"
 )
+# Makes the page's search field a chat box: Enter sends what it holds and empties it.
+SEND_ON_ENTER_JS = (
+    "(() => { window.__sent = 0; const box = document.getElementById('query');"
+    " box.addEventListener('keydown', (e) => { if (e.key !== 'Enter') return;"
+    " e.preventDefault(); window.__sent++; box.value = ''; }); return 1; })()"
+)
 TYPED = "hunter2read"
 STALLED_KEY = "r"
 # More stalls than a fill has attempts: every attempt meets one.
@@ -105,6 +111,23 @@ async def test_text_added_to_a_field_is_reported_and_never_cleared(
 
         assert await _repeats(client) >= 1, "the browser repeated no key"
         assert (await _value(client, "query")).startswith("keep hunter")
+        assert "the browser may have repeated a key" in result, result
+
+
+async def test_a_message_its_own_enter_sent_is_never_typed_again(
+    mcp_server: FastMCP, monkeypatch: pytest.MonkeyPatch, flask_server: str
+) -> None:
+    """A chat box is empty once sent: typing the value again would send it twice."""
+    stall_on_key(monkeypatch, STALLED_KEY)
+    async with Client(mcp_server) as client:
+        await open_and_snapshot(client, f"{flask_server}/secrets")
+        await evaluate(client, PROFILE, COUNT_REPEATS_JS)
+        await evaluate(client, PROFILE, SEND_ON_ENTER_JS)
+
+        result = await _fill(client, "#query", f"{TYPED}\n")
+
+        assert await _repeats(client) >= 1, "the browser repeated no key"
+        assert json.loads(await evaluate(client, PROFILE, "window.__sent")) == 1
         assert "the browser may have repeated a key" in result, result
 
 

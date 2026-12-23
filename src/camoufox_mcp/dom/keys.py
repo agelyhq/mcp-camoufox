@@ -38,7 +38,7 @@ from typing import Any
 # breaks it reads as Enter. Everything else has no key and is inserted as text.
 _FIRST_KEY_CHAR = " "
 _LAST_KEY_CHAR = "~"
-_ENTER_CHARS = "\n\r"
+ENTER_CHARS = "\n\r"
 _COMBINATION_SEPARATOR = "+"
 # How long the browser lets a key stay down before it repeats it is 500 ms, on every
 # identity (juggler ``PageHandler.js``, ``kOsInput``). Kept under it for clock rounding.
@@ -74,7 +74,7 @@ async def type_text(keyboard: Any, text: str) -> bool:
     """
     doubt = False
     for char in text:
-        if _FIRST_KEY_CHAR <= char <= _LAST_KEY_CHAR or char in _ENTER_CHARS:
+        if _FIRST_KEY_CHAR <= char <= _LAST_KEY_CHAR or char in ENTER_CHARS:
             doubt = await _press_and_release(keyboard, char) or doubt
         else:
             await keyboard.insert_text(char)
