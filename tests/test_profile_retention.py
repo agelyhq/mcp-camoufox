@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 from fastmcp import Client
 
 from camoufox_mcp.sessions.profile_trash import TRASH_DIR_NAME
-from camoufox_mcp.sessions.retention_store import ProfileMeta, RetentionStore
+from camoufox_mcp.sessions.retention_store import RetentionStore
 from tests.helpers import server_for, telemetry_records, tool_text
 from tests.waits import poll_tool_until, poll_until
 
@@ -114,6 +114,9 @@ async def test_the_default_keeps_a_closed_profile(
         assert closed == f"Closed session '{profile}' (profile data preserved on disk).", closed
         assert (data_dir / "profiles" / profile).is_dir()
         assert _retention(data_dir, profile) is None, "stamped, following the server default"
+        # Kept where the browser, and so a page, cannot read it.
+        assert (data_dir / "profile_meta" / f"{profile}.json").is_file()
+        assert not list((data_dir / "profiles").rglob(f"{profile}.json"))
         assert _deletions(data_dir) == []
 
 
@@ -209,10 +212,3 @@ async def test_the_instructions_name_the_retention(
         instructions = client.initialize_result.instructions or ""
     assert "CAMOUFOX_PROFILE_RETENTION_DAYS" in instructions
     assert "retention_days=-1" in instructions
-
-
-def test_metadata_is_written_outside_the_profile(data_dir: Path) -> None:
-    """Nothing we keep lands where the browser, and so a page, can read it."""
-    RetentionStore(data_dir).write("outside", ProfileMeta(-1, 1.0, 2))
-    assert not (data_dir / "profiles").exists()
-    assert (data_dir / "profile_meta" / "outside.json").is_file()

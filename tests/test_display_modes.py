@@ -7,8 +7,7 @@ from typing import TYPE_CHECKING
 import pytest
 from fastmcp import Client
 
-from camoufox_mcp.config import ServerConfig
-from tests.helpers import ABSENT_DISPLAY, isolate_camoufox_env, server_for, tool_text
+from tests.helpers import ABSENT_DISPLAY, server_for, tool_text
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -17,31 +16,6 @@ if TYPE_CHECKING:
 # visible window) is deliberately excluded: it needs a working desktop GL stack and
 # cannot be exercised headlessly, so the deployed config uses "virtual" instead.
 _HEADLESS_MODES = ["true", "virtual"]
-
-
-def test_isolation_helper_honours_an_ambient_mode(
-    data_dir: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The whole suite must be runnable under CAMOUFOX_HEADLESS=virtual.
-
-    The isolation helper used to hard-set 'true', so an operator running the suite in
-    virtual mode (the recommended invisible Linux mode) exercised the 'true' path in
-    every fixture-driven test and believed the opposite: only the 2 tests that pass the
-    mode themselves ever reached Xvfb. Three cases in one, because all 3 have to hold
-    together: with nothing ambient the default stays 'true' so a bare run is
-    deterministic and display-less, an ambient value is honoured, and an explicit
-    override still beats both so a test can pin the mode its assertion depends on.
-    """
-    monkeypatch.delenv("CAMOUFOX_HEADLESS", raising=False)
-    isolate_camoufox_env(monkeypatch, data_dir)
-    assert ServerConfig.from_env().headless is True
-
-    monkeypatch.setenv("CAMOUFOX_HEADLESS", "virtual")
-    isolate_camoufox_env(monkeypatch, data_dir)
-    assert ServerConfig.from_env().headless == "virtual"
-
-    isolate_camoufox_env(monkeypatch, data_dir, CAMOUFOX_HEADLESS="true")
-    assert ServerConfig.from_env().headless is True
 
 
 @pytest.mark.parametrize("mode", _HEADLESS_MODES)

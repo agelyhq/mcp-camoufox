@@ -15,7 +15,6 @@ import pytest
 
 from camoufox_mcp.config import ServerConfig
 from camoufox_mcp.daemon import paths
-from camoufox_mcp.daemon.errors import SocketPathTooLongError
 from camoufox_mcp.daemon.identity import local_identity
 from camoufox_mcp.daemon.socket_path import (
     MAX_SOCKET_PATH_BYTES,
@@ -32,6 +31,7 @@ from tests.daemon_harness import (
     rmtree_retry,
 )
 from tests.helpers import isolate_camoufox_env
+from tests.stdio_server import run_server
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -86,31 +86,30 @@ def test_long_data_dir_still_starts_the_daemon(long_daemon_env: Harness, runtime
     assert_hardened(cfg)
 
 
-def test_socket_over_the_limit_raises_a_typed_error(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+def test_a_data_dir_too_long_for_any_socket_is_refused_naming_the_limit(
+    long_daemon_env: Harness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """With no runtime dir to fall back on, bind names the limit instead of raising OSError."""
+    """With no runtime dir to fall back on, the server that cannot start says why."""
     monkeypatch.delenv("XDG_RUNTIME_DIR", raising=False)
-    data_dir = _long_data_dir(tmp_path)
-    isolate_camoufox_env(monkeypatch, data_dir)
-    cfg = ServerConfig.from_env()
+    monkeypatch.setenv("CAMOUFOX_DAEMON", "true")
 
-    with pytest.raises(SocketPathTooLongError) as excinfo:
-        ENDPOINT.bind(cfg)
+    result = run_server()
 
-    message = str(excinfo.value)
-    assert str(MAX_SOCKET_PATH_BYTES) in message
-    assert str(paths.socket_path(cfg)) in message
+    assert result.returncode != 0, "it started"
+    assert str(MAX_SOCKET_PATH_BYTES) in result.stderr, result.stderr
+    assert str(paths.socket_path(ServerConfig.from_env())) in result.stderr, result.stderr
 
 
-def test_socket_falls_back_to_the_data_dir_without_a_runtime_dir(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+def test_the_socket_falls_back_to_the_data_dir_without_a_runtime_dir(
+    daemon_env: Harness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("XDG_RUNTIME_DIR", raising=False)
-    isolate_camoufox_env(monkeypatch, tmp_path / "data")
     cfg = ServerConfig.from_env()
 
-    assert daemon_socket_path(cfg) == paths.socket_path(cfg)
+    ensure_daemon(cfg, ENDPOINT)
+
+    assert probe_health(cfg, ENDPOINT) is not None
+    assert paths.socket_path(cfg).is_socket()
 
 
 def test_a_proxy_without_a_runtime_dir_finds_the_running_daemon(

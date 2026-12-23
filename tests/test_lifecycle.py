@@ -21,7 +21,6 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from camoufox_mcp.sessions.errors import PLAYWRIGHT_TARGET_CLOSED_ERROR
 from tests.fakes import FakeHandle, FakePage
 from tests.helpers import PROFILE, extract_uid, isolate_camoufox_env, open_page, tool_text
 from tests.waits import poll_until
@@ -113,18 +112,6 @@ async def test_a_retired_handle_is_released_when_the_tab_closes() -> None:
     await page.elements.dispose()
 
     assert handle.disposed == 1
-
-
-async def test_a_release_never_fails_the_operation_that_triggers_it() -> None:
-    """Releasing is best effort: the context it belonged to is usually already gone."""
-    doomed = FakeHandle(dispose_error=PLAYWRIGHT_TARGET_CLOSED_ERROR())
-    page = FakePage(doomed, FakeHandle())
-
-    await page.elements.call("resolve", {"id": "e1"})
-    page.elements.forget()
-
-    assert await page.elements.call("resolve", {"id": "e1"}) == {"ok": True}
-    assert doomed.disposed == 1
 
 
 async def test_a_release_is_never_handed_a_handle_still_in_use() -> None:

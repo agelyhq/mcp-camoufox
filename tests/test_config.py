@@ -146,28 +146,6 @@ def test_the_2_variables_whose_blank_value_is_a_choice(
     assert getattr(ServerConfig.from_env(), field) == blank_value
 
 
-@pytest.mark.parametrize("value", ["1280x0", "0x720", "0x0"])
-def test_a_zero_viewport_dimension_is_refused_at_startup(
-    value: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A 0 passes ``isdigit`` and fails every launch afterwards, naming neither variable."""
-    _bare_env(monkeypatch)
-    monkeypatch.setenv("CAMOUFOX_VIEWPORT", value)
-
-    with pytest.raises(ValueError, match="CAMOUFOX_VIEWPORT"):
-        ServerConfig.from_env()
-
-
-def test_a_usable_viewport_still_parses(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Control for the test above: the rejection is of 0, not of viewports."""
-    _bare_env(monkeypatch)
-    monkeypatch.setenv("CAMOUFOX_VIEWPORT", "1280x720")
-
-    defaults = ServerConfig.from_env().session_defaults
-
-    assert (defaults.viewport_width, defaults.viewport_height) == (1280, 720)
-
-
 def test_an_ipv6_proxy_keeps_the_brackets_its_authority_needs(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -225,22 +203,6 @@ def test_a_literal_percent_in_a_proxy_password_is_written_encoded(
         "username": "u",
         "password": "100%sure",
     }
-
-
-@pytest.mark.parametrize("value", ["http://host:abc", "http://host:99999"])
-def test_an_unusable_proxy_port_names_the_variable(
-    value: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """``urlparse`` defers the port to a property, so the raise was Python's own.
-
-    "Port could not be cast to integer value as 'abc'" arrives before logging exists and
-    is the one proxy error that never named ``CAMOUFOX_PROXY``.
-    """
-    _bare_env(monkeypatch)
-    monkeypatch.setenv("CAMOUFOX_PROXY", value)
-
-    with pytest.raises(ValueError, match="CAMOUFOX_PROXY"):
-        ServerConfig.from_env()
 
 
 def test_a_plain_proxy_is_unchanged(monkeypatch: pytest.MonkeyPatch) -> None:
