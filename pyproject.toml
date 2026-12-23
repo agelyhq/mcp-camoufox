@@ -127,3 +127,7 @@ testpaths = ["tests"]
 # "thread" (not "signal") because SIGALRM does not exist on Windows.
 timeout = 180
 timeout_method = "thread"
+# Every test launches a browser on a profile of its own: a full run kept 17 GB of them, for
+# each of the last 3 runs, and filled the disk. Only a failed test's folder is worth reading.
+tmp_path_retention_policy = "failed"
+tmp_path_retention_count = 1
