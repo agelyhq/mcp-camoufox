@@ -18,7 +18,7 @@ out).
 | `CAMOUFOX_HEADLESS` | a visible window | `true` (headless), `virtual` (Xvfb, Linux only), `false` (visible). See below. |
 | `CAMOUFOX_PROXY` | none | `http://user:pass@host:port`. Parsed into a Playwright proxy and turns on GeoIP, so timezone, locale and geolocation follow the exit IP. Credentials are percent-decoded, which is the only way to express a password containing `@` or `:`: write those `%40` and `%3A`, and a literal `%` as `%25`. An IPv6 address is refused at startup, since the browser cannot use one: give a host name that resolves to it. A non-numeric port is also refused at startup. |
 | `CAMOUFOX_DATA_DIR` | OS user data directory | Where profiles and logs live. |
-| `CAMOUFOX_VIEWPORT` | Camoufox default | Window size, for example `1280x720`. Both dimensions must be greater than 0. |
+| `CAMOUFOX_VIEWPORT` | Camoufox default | Window size, for example `1280x720`. Both dimensions must be greater than 0. A window larger than the screen of the identity drawn (from 1366x768) is trimmed to it. |
 | `CAMOUFOX_FINGERPRINT_OS` | random | `windows`, `linux` or `macos`. |
 | `CAMOUFOX_LOCALE` | Camoufox default | Browser locale, for example `en-US`. |
 | `CAMOUFOX_ADDON_URLS` | built-in defaults | Comma-separated list of addon URLs, replacing this project's defaults. Camoufox loads uBlock Origin into every browser it launches on its own, and no value here removes it: that is `CAMOUFOX_BUNDLED_ADDONS`. |

@@ -44,8 +44,12 @@ async def _read(client: Client, profile: str, expression: str) -> Any:
 
 
 async def test_the_viewport_options_size_the_window(client: Client, flask_server: str) -> None:
-    """2 sizes, so neither can be the window the browser would have picked anyway."""
-    for width, height in ((1000, 700), (1300, 820)):
+    """2 sizes, so neither can be the window the browser would have picked anyway.
+
+    Both fit the smallest screen an identity draws (1366x768, 720 of it free): the browser
+    trims a window to its identity's screen, which a height of 820 met 11 times in 45.
+    """
+    for width, height in ((1000, 600), (1200, 660)):
         profile = f"window-{width}"
         await _open(client, flask_server, profile, viewport_width=width, viewport_height=height)
         sizes = await _read(client, profile, SIZES_JS)
@@ -54,10 +58,10 @@ async def test_the_viewport_options_size_the_window(client: Client, flask_server
 
     # Fixed at the launch: a later call says it changed nothing, and changed nothing.
     again = await _open(
-        client, flask_server, "window-1000", viewport_width=1300, viewport_height=820
+        client, flask_server, "window-1000", viewport_width=1200, viewport_height=660
     )
     assert "options ignored: viewport_height, viewport_width" in again, again
-    assert (await _read(client, "window-1000", SIZES_JS))[:2] == [1000, 700]
+    assert (await _read(client, "window-1000", SIZES_JS))[:2] == [1000, 600]
 
 
 async def test_half_a_viewport_is_refused_and_opens_no_browser(
@@ -75,9 +79,9 @@ async def test_half_a_viewport_is_refused_and_opens_no_browser(
 async def test_the_server_wide_viewport_is_the_default_of_every_launch(
     monkeypatch: pytest.MonkeyPatch, data_dir: Path, flask_server: str
 ) -> None:
-    async with Client(server_for(monkeypatch, data_dir, CAMOUFOX_VIEWPORT="1100x760")) as client:
+    async with Client(server_for(monkeypatch, data_dir, CAMOUFOX_VIEWPORT="1100x640")) as client:
         await _open(client, flask_server, "default")
-        assert (await _read(client, "default", SIZES_JS))[:2] == [1100, 760]
+        assert (await _read(client, "default", SIZES_JS))[:2] == [1100, 640]
 
 
 async def test_block_images_requests_no_image_and_still_runs_the_page(

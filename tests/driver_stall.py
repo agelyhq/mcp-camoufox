@@ -18,8 +18,8 @@ if TYPE_CHECKING:
     import pytest
 
 _PRELOAD = Path(__file__).with_name("driver_stall.js")
-# Past the browser's 500 ms, with room for a repeat to be sent before the release is.
-STALL_MS = 600
+# Well past the browser's 500 ms, counted from when a busy browser takes the press.
+STALL_MS = 1500
 
 
 def stall_on_key(monkeypatch: pytest.MonkeyPatch, key: str, times: int = 1) -> None:
