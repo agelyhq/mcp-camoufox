@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Launch Options{% endblock %}
+{% block content %}
+<h1>Launch Options</h1>
+<img id="image" src="{{ image }}" alt="1 pixel">
+<div id="track" style="height: 400px"></div>
+<script src="{{ script }}"></script>
+<script>
+  // Published in the DOM, the one thing every JavaScript world of the tab shares.
+  let moves = 0;
+  document.addEventListener("mousemove", () => {
+    document.documentElement.setAttribute("data-moves", String(++moves));
+  });
+</script>
+{% endblock %}
