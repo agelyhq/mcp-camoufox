@@ -56,7 +56,7 @@ them for good.
 |---|---|---|
 | `list_pages` | `profile` | Lists open tabs with index, title, url and which one is active. |
 | `new_page` | `profile, url?` | Opens a tab, optionally navigating it. It becomes active. |
-| `close_page` | `profile, page_idx` | Closes a tab by index. |
+| `close_page` | `profile, page_idx` | Closes a tab by index. Closing the last one leaves a blank tab, because the browser can open no other once it has none. |
 | `select_page` | `profile, page_idx` | Makes a tab active. |
 
 ## 🔍 Inspection
