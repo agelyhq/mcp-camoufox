@@ -27,6 +27,10 @@ All notable changes to this project are documented here. The format follows
   could load: the browser looks the bracketed address up as a name. It is now refused at
   startup. A host name that resolves to the address works.
 
+- The daemon's Unix socket could stay writable by every local user (`0o666`) for the daemon's
+  life: it was tightened once, sometimes just before the HTTP server set its own mode. The mode
+  is now held for 10 s. Its directory was and is `0o700`, so no other user could reach it.
+
 ### Known issue
 
 - `CAMOUFOX_HUMANIZE` has no effect on the pinned 159.0-beta.43 build

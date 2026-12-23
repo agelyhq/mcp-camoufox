@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import time
+import stat
 from typing import TYPE_CHECKING
 
 import httpx
@@ -25,11 +25,12 @@ if TYPE_CHECKING:
 
 # The Unix transport ignores the host, so the placeholder doubles as the real one.
 _UDS_HOST = UNRESOLVED_BASE_URL
-# How long the daemon gives itself to tighten the socket after uvicorn creates it. Public
+# How long the daemon keeps the socket owner-only after uvicorn creates it. Public
 # because the test harness waits on the same budget: a shorter one there would fail a daemon
 # that is still inside its own contract, which is how a loaded runner invents a defect.
 HARDEN_DEADLINE_S = 10.0
 _HARDEN_POLL_S = 0.05
+_OWNER_ONLY = 0o600
 
 
 class UnixSocketEndpoint(DaemonEndpoint):
@@ -59,13 +60,20 @@ class UnixSocketEndpoint(DaemonEndpoint):
 
     async def harden_when_ready(self, config: ServerConfig) -> None:
         # uvicorn chmods a freshly created Unix socket to 0o666; that would let any
-        # local user reach /shutdown and the full browser-driving MCP surface.
+        # local user reach /shutdown and the full browser-driving MCP surface. It does so
+        # after the bind, so a socket tightened the moment it appears can be loosened
+        # again right behind: the mode is held for a while, not set once. Counted in
+        # turns of this loop, which uvicorn's own step shares, so a stalled machine
+        # cannot use the budget up before that step has run.
         path = daemon_socket_path(config)
-        deadline = time.monotonic() + HARDEN_DEADLINE_S
-        while time.monotonic() < deadline:
-            if path.exists():
-                path.chmod(0o600)
-                return
+        turns = round(HARDEN_DEADLINE_S / _HARDEN_POLL_S)
+        while turns > 0:
+            with contextlib.suppress(FileNotFoundError):
+                mode = path.stat().st_mode
+                if stat.S_ISSOCK(mode):
+                    turns -= 1
+                    if stat.S_IMODE(mode) != _OWNER_ONLY:
+                        path.chmod(_OWNER_ONLY)
             await asyncio.sleep(_HARDEN_POLL_S)
 
     def _cleanup(self, config: ServerConfig) -> None:
@@ -81,10 +89,10 @@ class UnixSocketEndpoint(DaemonEndpoint):
         # reclaim the address rather than refuse it.
         for path in (address_pointer_path(config), published_socket_path(config)):
             try:
-                stat = path.stat()
+                found = path.stat()
             except OSError:
                 continue
-            return f"{stat.st_dev}:{stat.st_ino}"
+            return f"{found.st_dev}:{found.st_ino}"
         return None
 
     def _sync_transport(self, conn: Conn) -> httpx.BaseTransport:
