@@ -106,6 +106,11 @@ def test_a_killed_proxy_lease_expires(daemon_env: Harness) -> None:
     """A proxy killed outright never releases: its lease must lapse on its own."""
     cfg = ServerConfig.from_env()
     pid = _start(cfg, daemon_env)
+    # Held by the test until the proxy has its own: on a busy machine the proxy takes longer
+    # to start than the daemon's whole TTL.
+    with control_client(cfg) as client:
+        held = client.post("/lease", json={"id": _LEASE_ID, "ttl_s": MAX_LEASE_TTL_S})
+        assert held.status_code == 200
     env = {**cfg.child_env(), "CAMOUFOX_DAEMON": "true"}
     proxy = subprocess.Popen(
         [sys.executable, "-c", "from camoufox_mcp.server import main; main()"],
@@ -115,7 +120,10 @@ def test_a_killed_proxy_lease_expires(daemon_env: Harness) -> None:
         env=env,
     )
     try:
-        assert wait_leases(cfg, 1, deadline=30.0), daemon_diagnostics(cfg, "no lease taken")
+        assert wait_leases(cfg, 2, deadline=30.0), daemon_diagnostics(cfg, "no lease taken")
+        with control_client(cfg) as client:
+            assert client.delete(f"/lease/{_LEASE_ID}").is_success
+        assert wait_leases(cfg, 1, deadline=5.0), daemon_diagnostics(cfg, "no proxy lease left")
         hard_kill(proxy.pid)
         proxy.wait(timeout=10)
         assert wait_leases(cfg, 0, deadline=3 * LEASE_INTERVAL_S + 5), daemon_diagnostics(
