@@ -4,7 +4,38 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.9.1] - 2026-12-24
+
+**Security release. If you ran 0.9.0 with `CAMOUFOX_CAPMONSTER_KEY` set, upgrade, restart every
+running server, then replace the key in your CapMonster account.**
+
+### Security
+
+- **0.9.0 exposed the CapMonster client key to the pages visited.** The CapMonster extension, as
+  shipped by its vendor and loaded by 0.9.0, does not keep its settings from web pages, so a
+  malicious page could obtain the key. Without a key, with `captcha_solver=false`, or on a
+  release before 0.9.0, nothing was exposed.
+
+  The key now reaches the extension's background script alone, and is sent to CapMonster's own
+  addresses alone. Profiles used with 0.9.0 are safe again and need not be deleted.
+- **The key no longer stays on disk after a crash.** A server that was killed left its temporary
+  `camoufox-addons-*` folder behind, the key in it, readable by your user account only. The next
+  server to start now deletes such folders. It does not recognise those of 0.9.0: once every
+  0.9.0 server is stopped, delete the `camoufox-addons-*` folders of your system's temporary
+  directory.
+
+### Changed
+
+- **A CapMonster version is given the key only once proven safe.** The extension still updates
+  itself from addons.mozilla.org, so each version is first patched, then checked with a made-up
+  key in a throwaway headless browser with no network. A version that fails is refused and the
+  last safe one stays in use. This adds 5 to 10 s to the first launch after an update, more on a
+  loaded machine.
+- **A browser with no captcha solver says so.** With no safe version at hand the browser
+  starts without the extension, and `navigate` (at launch) and `list_sessions` add
+  `(captcha solver off: <reason>)`. Before, the only trace was a line in the server log.
+- Bundles cached by 0.9.0 are never loaded: the extension is downloaded again and they are
+  deleted. The cache is now `<data_dir>/addons/capmonster/patched-<revision>/`.
 
 ### Fixed
 
@@ -1469,6 +1500,7 @@ backed by Camoufox, with per-profile session isolation.
 
 - The S3 profile sync stack. Profiles are local-disk only.
 
+[0.9.1]: https://github.com/agelyhq/mcp-camoufox/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/agelyhq/mcp-camoufox/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/agelyhq/mcp-camoufox/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/agelyhq/mcp-camoufox/compare/v0.6.0...v0.7.0

@@ -11,6 +11,7 @@ from tests.server_login import login_pages
 from tests.server_policy import policy_pages
 from tests.server_probes import probe_pages
 from tests.server_tracker import tracker_pages
+from tests.server_vendor import vendor_pages
 
 app = Flask(__name__)
 app.register_blueprint(api_endpoints)
@@ -19,6 +20,7 @@ app.register_blueprint(login_pages)
 app.register_blueprint(policy_pages)
 app.register_blueprint(probe_pages)
 app.register_blueprint(tracker_pages)
+app.register_blueprint(vendor_pages)
 
 
 # ---------------------------------------------------------------------------

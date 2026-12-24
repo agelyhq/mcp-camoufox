@@ -4,10 +4,15 @@ import asyncio
 import hashlib
 import logging
 import shutil
-import tempfile
 import zipfile
-from pathlib import Path
+from functools import partial
+from typing import TYPE_CHECKING
 from urllib.request import urlopen
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from camoufox_mcp.sessions.addons_root import AddonsRoot
 
 logger = logging.getLogger(__name__)
 
@@ -31,13 +36,13 @@ def download_sync(url: str, dest: Path) -> None:
     would find in the cache and trust.
     """
     dest.parent.mkdir(parents=True, exist_ok=True)
-    partial = dest.with_name(f"{dest.name}.part")
+    part = dest.with_name(f"{dest.name}.part")
     try:
-        with urlopen(url, timeout=DOWNLOAD_TIMEOUT) as response, partial.open("wb") as out:
+        with urlopen(url, timeout=DOWNLOAD_TIMEOUT) as response, part.open("wb") as out:
             shutil.copyfileobj(response, out)
-        partial.replace(dest)
+        part.replace(dest)
     finally:
-        partial.unlink(missing_ok=True)
+        part.unlink(missing_ok=True)
 
 
 def extract_xpi(xpi_path: Path, dest_dir: Path) -> None:
@@ -52,12 +57,9 @@ async def prepare_addons(
     urls: tuple[str, ...],
     *,
     cache_dir: Path,
-) -> tuple[list[str], Path | None]:
-    """Download (cached in ``cache_dir``) and extract addons. Returns (addon_dirs, temp_root)."""
-    if not urls:
-        return [], None
-
-    tmp = Path(tempfile.mkdtemp(prefix="camoufox-addons-"))
+    root: AddonsRoot,
+) -> list[str]:
+    """Download addons (cached in ``cache_dir``), extract them in ``root``; their folders."""
     addon_dirs: list[str] = []
 
     for url in urls:
@@ -69,15 +71,13 @@ async def prepare_addons(
                 logger.info("Downloading addon: %s", url)
                 await asyncio.to_thread(download_sync, url, xpi_path)
 
-            extract_dir = tmp / key
-            await asyncio.to_thread(extract_xpi, xpi_path, extract_dir)
-            addon_dirs.append(str(extract_dir))
+            addon_dirs.append(await root.write(partial(_extract, xpi_path, key)))
         except Exception:
             logger.warning("Failed to load addon %s", url, exc_info=True)
 
-    return addon_dirs, tmp
+    return addon_dirs
 
 
-def cleanup_addons(tmp_dir: Path | None) -> None:
-    if tmp_dir and tmp_dir.exists():
-        shutil.rmtree(tmp_dir, ignore_errors=True)
+def _extract(xpi_path: Path, name: str, root: Path) -> str:
+    extract_xpi(xpi_path, root / name)
+    return str(root / name)

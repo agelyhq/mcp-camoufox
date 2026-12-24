@@ -20,6 +20,7 @@ from camoufox_mcp.sessions.capmonster_cache import (
     Downloader,
     refresh_cache,
 )
+from camoufox_mcp.sessions.capmonster_patches import PatchError
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -58,6 +59,10 @@ async def _refresh(config: ServerConfig, query: AMOQuery, download: Downloader) 
         logger.info("CapMonster cache checked%s", " and updated" if changed else "")
     except asyncio.CancelledError:
         raise
+    except PatchError as exc:
+        # Refused for good (``refresh_cache`` recorded it), so the check is complete.
+        write_stamp(config)
+        logger.warning("New CapMonster extension refused, keeping the cached one: %s", exc)
     except Exception as exc:
         logger.warning("Background CapMonster refresh failed; keeping cached bundle: %s", exc)
 

@@ -164,10 +164,10 @@ differentiators, credits), never grows a reference section, and names no other p
   re-runs each time (after a `bw sync` <= 60 s old), TOTP made last; redaction by construction. Every
   key bound to the gated field and URL (`guarded_typing.py`). No per-profile accounts. `bw` env: appdata
   dir, `BW_*` dropped; never prompt or write (unlock via `mcp-camoufox bitwarden`). Tests: `fake_bw.py`.
-- **CapMonster captcha** (`config_capmonster.py`, `sessions/capmonster_*.py`): off unless
-  `CAMOUFOX_CAPMONSTER_KEY` set; `navigate(captcha_solver=false)` opts out by gating `addon_dirs`, not
-  `exclude_addons`. Key RENDERED nowhere (cache keyless, only the per-launch copy holds it; start logs
-  `"captcha": true`). AMO fetch in-process/silent, fail-open, 24h-throttled; Turnstile re-patched each refresh.
+- **CapMonster captcha** (`config_capmonster.py`, `sessions/capmonster_*.py`): off unless `CAMOUFOX_CAPMONSTER_KEY`
+  set; `navigate(captcha_solver=false)` gates `addon_dirs`, not `exclude_addons`. Key RENDERED nowhere; as shipped
+  the extension gives it to pages and obeys them, so ONLY its background script reads it, for the vendor's addresses
+  alone: every edit fits exactly (`_patches`), a made-up-key attack fails (`_check`), else last safe version or a shown "solver off".
 
 ## Build / lint / test
 

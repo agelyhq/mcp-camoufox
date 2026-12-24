@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING
 
 from camoufox_mcp.sessions.errors import PLAYWRIGHT_TARGET_CLOSED_ERROR
 from camoufox_mcp.tools._base import tool
+from camoufox_mcp.tools._solver_note import solver_note
 from camoufox_mcp.tools._tabs import format_tab_line
 
 if TYPE_CHECKING:
@@ -35,7 +36,7 @@ async def _session_block(sessions: SessionManager, session: Session) -> str | No
     """
     if sessions.get(session.profile) is not session:
         return None
-    header = f"Session '{session.profile}' ({session.page_count} tab(s)):"
+    header = f"Session '{session.profile}' ({session.page_count} tab(s)){solver_note(session)}:"
     try:
         tab_lines = [f"  {await format_tab_line(info)}" for info in session.list_pages()]
     except PLAYWRIGHT_TARGET_CLOSED_ERROR:

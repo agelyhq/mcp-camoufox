@@ -5,14 +5,18 @@ keyless: the client key is NEVER written here, only into the per-launch copy mad
 :mod:`camoufox_mcp.sessions.capmonster_addon`. Every network/disk boundary is an injected
 callable (``query``/``download``) so the whole module is driven offline by tests.
 
-Layout under ``<data_dir>/addons/capmonster/``: a ``VERSION`` marker naming the installed
-version, and a ``<version>/`` directory holding the extracted, Turnstile-patched bundle.
+Layout under ``<data_dir>/addons/capmonster/patched-<revision>/``: a ``<version>/`` directory
+per patched bundle, a ``<version>.json`` verdict on it (:mod:`.capmonster_verdicts`), and a
+``VERSION`` marker naming the newest. A bundle some other revision prepared, or 0.9.0, which
+had none and left the leak in, is therefore never read; the next install deletes it. The
+bundle before the newest is kept until the newest is proven safe.
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import re
 import shutil
 import tempfile
 import threading
@@ -23,9 +27,14 @@ from urllib.request import urlopen
 
 from camoufox_mcp.config_capmonster import AMO_API_URL, AMO_QUERY_TIMEOUT
 from camoufox_mcp.sessions.addons import download_sync, extract_xpi
-from camoufox_mcp.sessions.capmonster_settings import (
-    patch_turnstile_filter,
-    without_client_key,
+from camoufox_mcp.sessions.capmonster_patches import PATCH_REVISION, PatchError, patch_bundle
+from camoufox_mcp.sessions.capmonster_settings import blank_shipped_key
+from camoufox_mcp.sessions.capmonster_verdicts import (
+    Outcome,
+    Verdict,
+    forget_verdict,
+    read_verdict,
+    write_verdict,
 )
 
 if TYPE_CHECKING:
@@ -39,15 +48,19 @@ Downloader = Callable[[str, Path], None]
 # Serializes the download/extract/promote critical section across the whole process. The
 # cold-cache launch path (``ensure_cache``) and the 24h background refresh both reach
 # ``_install`` from the same process on their own worker threads; without this lock they race
-# and ``promote`` rmtrees the ``<version>/`` dir the peer's copytree is reading. Public so a
-# test can substitute an instrumented lock through this name rather than monkeypatch a private
-# one.
+# and ``promote`` rmtrees the ``<version>/`` dir the peer's copytree is reading.
 INSTALL_LOCK = threading.Lock()
 
 _CACHE_SUBDIR = "capmonster"
+_REVISION_PREFIX = "patched-"
 _VERSION_MARKER = "VERSION"
-_SETTINGS_FILE = "defaultSettings.json"
-_PATCH_TARGETS = ("content.js", "background.js")
+_STAGING_PREFIX = "stage-"
+# A version names a directory and a file here, and it comes from the network.
+_VERSION_SHAPE = re.compile(r"[0-9][0-9A-Za-z._-]*")
+
+
+class SolverUnavailableError(Exception):
+    """No bundle can be given the client key; the message is shown to the caller."""
 
 
 def _amo_query(url: str) -> tuple[str, str]:
@@ -58,40 +71,28 @@ def _amo_query(url: str) -> tuple[str, str]:
     return str(current["version"]), str(current["file"]["url"])
 
 
-def _download(url: str, dest: Path) -> None:
-    """Fetch one XPI to ``dest``, whole-or-nothing, under the addon-download deadline."""
-    download_sync(url, dest)
-
-
 # Public default seams: other modules wire these rather than importing the underscore names.
 DEFAULT_QUERY: AMOQuery = _amo_query
-DEFAULT_DOWNLOAD: Downloader = _download
+DEFAULT_DOWNLOAD: Downloader = download_sync
 
 
-def _cache_root(config: ServerConfig) -> Path:
-    return config.addons_dir / _CACHE_SUBDIR
+def cache_root(config: ServerConfig) -> Path:
+    """Where this patch revision keeps its bundles and their verdicts."""
+    return config.addons_dir / _CACHE_SUBDIR / f"{_REVISION_PREFIX}{PATCH_REVISION}"
 
 
-def cached_version(config: ServerConfig) -> str | None:
-    """The version named by the on-disk marker, or ``None``. Offline, never raises."""
+def cached_versions(config: ServerConfig) -> list[str]:
+    """The patched versions on disk, the newest first. Offline, never raises."""
+    root = cache_root(config)
     try:
-        return (_cache_root(config) / _VERSION_MARKER).read_text(encoding="utf-8").strip() or None
+        manifests = sorted(
+            root.glob("*/manifest.json"), key=lambda path: path.stat().st_mtime_ns, reverse=True
+        )
+        newest = _marked_version(root)
     except OSError:
-        return None
-
-
-def cached_base_dir(config: ServerConfig) -> Path | None:
-    """The extracted bundle directory if one is cached and holds a manifest. Offline."""
-    version = cached_version(config)
-    if version is None:
-        return None
-    base = _cache_root(config) / version
-    return base if (base / "manifest.json").is_file() else None
-
-
-def latest_version_and_url(*, query: AMOQuery = DEFAULT_QUERY) -> tuple[str, str]:
-    """The latest published ``(version, xpi_url)`` from AMO. Raises on a failed query."""
-    return query(AMO_API_URL)
+        return []
+    versions = [path.parent.name for path in manifests if _is_version(path.parent.name)]
+    return sorted(versions, key=lambda version: version != newest)
 
 
 def refresh_cache(
@@ -102,14 +103,15 @@ def refresh_cache(
 ) -> bool:
     """Make the cache hold the latest bundle; return whether it changed. Raises on failure.
 
-    Queries AMO, and when the latest version differs from the cached one (or no bundle is
-    cached) downloads the XPI, extracts it, patches out the Turnstile filter, blanks the
-    shipped demo key and promotes it under ``<version>/``. The caller decides what a
-    failure means: the 24h background refresh swallows it (stamp unwritten, retried next
-    start), the launch-critical :func:`ensure_cache` swallows it (launch without the addon).
+    Queries AMO, and when the latest version differs from the cached one downloads the XPI,
+    extracts it, patches it and promotes it under ``<version>/``. A version the patches do
+    not fit is recorded as refused and raises :class:`PatchError`; one already refused is
+    not downloaded again. The bundles already cached are untouched either way.
     """
-    version, url = latest_version_and_url(query=query)
-    if version == cached_version(config) and cached_base_dir(config) is not None:
+    version, url = query(AMO_API_URL)
+    if not _is_version(version):
+        raise ValueError(f"unexpected CapMonster version {version!r}")
+    if is_refused(config, version) or _is_newest(config, version):
         return False
     _install(config, version, url, download)
     return True
@@ -120,101 +122,117 @@ def ensure_cache(
     *,
     query: AMOQuery = DEFAULT_QUERY,
     download: Downloader = DEFAULT_DOWNLOAD,
-) -> Path | None:
-    """The launch-critical path: the cached bundle dir, fetching once on a cold cache.
+) -> None:
+    """The launch-critical path: at least 1 patched bundle on disk, fetched on a cold cache.
 
-    A present cache is returned WITHOUT any network call (the hot path never does the
-    version check). A cold cache triggers exactly one refresh; any failure is swallowed and
-    ``None`` returned, so a launch proceeds without the addon rather than failing.
+    A present cache returns WITHOUT any network call (the hot path never does the version
+    check). Raises :class:`SolverUnavailableError` when there is still nothing to load.
     """
-    base = cached_base_dir(config)
-    if base is not None:
-        return base
+    if cached_versions(config):
+        return
     try:
         refresh_cache(config, query=query, download=download)
-    except Exception:
-        logger.warning("CapMonster cold-cache fetch failed; launching without it", exc_info=True)
+    except PatchError:
+        logger.warning("CapMonster extension refused", exc_info=True)
+    except Exception as exc:
+        logger.warning("CapMonster cold-cache fetch failed", exc_info=True)
+        raise SolverUnavailableError("its extension could not be downloaded") from exc
+    if not cached_versions(config):
+        raise SolverUnavailableError("its current extension was refused as unsafe for the key")
+
+
+def is_refused(config: ServerConfig, version: str) -> bool:
+    verdict = read_verdict(cache_root(config), version)
+    return verdict is not None and verdict.outcome is Outcome.REFUSED
+
+
+def refuse(config: ServerConfig, version: str, reason: str) -> None:
+    """Record that ``version`` must never get the key, and delete its bundle if any."""
+    root = cache_root(config)
+    write_verdict(root, version, Verdict(Outcome.REFUSED, reason))
+    shutil.rmtree(root / version, ignore_errors=True)
+
+
+def drop_older(config: ServerConfig, proven: str) -> None:
+    """Delete the bundles kept in case ``proven``, the newest, was not safe."""
+    root = cache_root(config)
+    with INSTALL_LOCK:
+        if _marked_version(root) != proven:
+            return
+        for version in cached_versions(config):
+            if version != proven:
+                shutil.rmtree(root / version, ignore_errors=True)
+                forget_verdict(root, version)
+
+
+def _is_version(name: str) -> bool:
+    return _VERSION_SHAPE.fullmatch(name) is not None
+
+
+def _marked_version(root: Path) -> str | None:
+    try:
+        return (root / _VERSION_MARKER).read_text(encoding="utf-8").strip() or None
+    except OSError:
         return None
-    return cached_base_dir(config)
+
+
+def _is_newest(config: ServerConfig, version: str) -> bool:
+    return _marked_version(cache_root(config)) == version and version in cached_versions(config)
 
 
 def _install(config: ServerConfig, version: str, url: str, download: Downloader) -> None:
     """Install ``version`` into the cache, serialized process-wide and idempotent.
 
-    The cold-cache launch path (:func:`ensure_cache`) and the 24h background refresh both
-    reach here on their own worker threads in the same process. :data:`INSTALL_LOCK` makes
-    the download/extract/promote critical section mutually exclusive, and the re-check under
-    the lock lets a caller that waited while a peer installed this very version reuse that
-    result instead of fetching a second time. Because the redundant install is skipped, the
-    promote never rmtrees a ``<version>/`` directory a concurrent copy is reading: the only
-    ``rmtree`` left targets a partial leftover (no manifest) that no reader is ever handed.
+    The re-check under :data:`INSTALL_LOCK` lets a caller that waited while a peer installed
+    this very version reuse that result instead of fetching a second time. Because the
+    redundant install is skipped, the promote never rmtrees a ``<version>/`` directory a
+    concurrent copy is reading: the only one left there is an older install of a version AMO
+    went back to.
     """
     with INSTALL_LOCK:
-        if version == cached_version(config) and cached_base_dir(config) is not None:
-            return
-        _download_extract_promote(config, version, url, download)
+        if not _is_newest(config, version):
+            _download_patch_promote(config, version, url, download)
 
 
-def _download_extract_promote(
+def _download_patch_promote(
     config: ServerConfig, version: str, url: str, download: Downloader
 ) -> None:
     """Download, extract, patch and keyless-promote the bundle into ``<version>/``."""
-    root = config.ensure_addons_dir() / _CACHE_SUBDIR
+    config.ensure_addons_dir()
+    root = cache_root(config)
     root.mkdir(parents=True, exist_ok=True)
-    staging = Path(tempfile.mkdtemp(prefix="capmonster-stage-", dir=root))
+    staging = Path(tempfile.mkdtemp(prefix=_STAGING_PREFIX, dir=root))
     try:
         xpi = staging / "capmonster.xpi"
         download(url, xpi)
         extracted = staging / "unpacked"
         extract_xpi(xpi, extracted)
-        _patch_bundle(extracted, version)
-        _strip_cache_key(extracted)
+        try:
+            patch_bundle(extracted)
+            blank_shipped_key(extracted)
+        except PatchError as exc:
+            refuse(config, version, f"the patches do not fit: {exc}")
+            raise
         dest = root / version
         if dest.exists():
             shutil.rmtree(dest)
+        forget_verdict(root, version)
         extracted.replace(dest)
         (root / _VERSION_MARKER).write_text(version, encoding="utf-8")
     finally:
         shutil.rmtree(staging, ignore_errors=True)
+    _delete_superseded(root)
 
 
-def _patch_bundle(extracted: Path, version: str) -> None:
-    """Strip the Firefox Turnstile filter from both scripts, warning if a file lacks it."""
-    for name in _PATCH_TARGETS:
-        target = extracted / name
-        try:
-            patched, matched = patch_turnstile_filter(target.read_text(encoding="utf-8"))
-        except OSError:
-            logger.warning("CapMonster bundle %s@%s missing; skipping patch", name, version)
+def _delete_superseded(root: Path) -> None:
+    """Delete what 0.9.0 (unpatched bundles) and older patch revisions left in the cache."""
+    for entry in root.parent.iterdir():
+        revision = entry.name.removeprefix(_REVISION_PREFIX)
+        if entry.name.startswith(_REVISION_PREFIX) and (
+            not revision.isdigit() or int(revision) >= PATCH_REVISION
+        ):
             continue
-        if not matched:
-            logger.warning(
-                "CapMonster Turnstile filter not found in %s@%s; Turnstile may not solve",
-                name,
-                version,
-            )
-            continue
-        target.write_text(patched, encoding="utf-8")
-
-
-def _strip_cache_key(extracted: Path) -> None:
-    """Blank the shipped demo client key so the shared cache carries no key at all.
-
-    An absent settings file means a restructured bundle with no key to blank: warn and
-    leave it. A present-but-unparseable file might still hold the demo key and we cannot
-    prove the cache keyless, so raise to refuse the bundle rather than promote it with a
-    key; the caller swallows it (launch without the addon, next refresh retries).
-    """
-    settings = extracted / _SETTINGS_FILE
-    try:
-        raw = settings.read_text(encoding="utf-8")
-    except OSError:
-        logger.warning("CapMonster bundle missing %s; shared cache left keyless", _SETTINGS_FILE)
-        return
-    try:
-        data = json.loads(raw)
-    except ValueError as exc:
-        raise ValueError(
-            f"CapMonster bundle {_SETTINGS_FILE} does not parse; refusing to cache it"
-        ) from exc
-    settings.write_text(json.dumps(without_client_key(data)), encoding="utf-8")
+        if entry.is_dir():
+            shutil.rmtree(entry, ignore_errors=True)
+        else:
+            entry.unlink(missing_ok=True)
